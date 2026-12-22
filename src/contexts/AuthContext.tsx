@@ -72,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const activeDevUser: User = devUser || {
         id: 'dev-otp-session',
         username: 'DEVJ260208C',
+        password: '',
         name: 'Julio_GE (Dev Autorizado)',
         role: 'dev',
         createdAt: new Date().toISOString(),

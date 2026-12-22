@@ -3,7 +3,7 @@ import type { User as UserType } from '@/types';
 import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
 import {
-  Coffee, Lock, User, MessageCircle, HelpCircle, Eye, EyeOff, KeyRound, Copy
+  Coffee, Lock, User, MessageCircle, HelpCircle, Eye, EyeOff, KeyRound, Copy, Check
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';

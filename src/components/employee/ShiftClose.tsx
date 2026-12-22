@@ -199,7 +199,7 @@ export default function ShiftClose() {
   const handleCloseAndLogout = () => {
     if (isClosing) return;
 
-    const currentShift = finalReport?.shift || selectedShift;
+    const currentShift = getShiftInfo(finalReport?.shift || selectedShift).key;
 
     // Validación humana y profesional contra turnos duplicados en el mismo día
     if (isShiftAlreadyClosedToday(currentShift, reports, getHavanaNow())) {

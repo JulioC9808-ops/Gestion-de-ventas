@@ -43,7 +43,7 @@ export default function CreateReceiptModal({ open, onClose }: Props) {
   // Logo actual del negocio (predeterminado y persistente)
   const savedReceiptLogo = typeof window !== 'undefined' ? localStorage.getItem('gv_receipt_default_logo') : null;
   const businessLogo =
-    savedReceiptLogo || settings.logoUrl || ((settings as Record<string, unknown>).logo as string) || null;
+    savedReceiptLogo || settings.logoUrl || ((settings as unknown as Record<string, unknown>).logo as string) || null;
 
   const [includeLogo, setIncludeLogo] = useState<boolean>(() => {
     const pref = typeof window !== 'undefined' ? localStorage.getItem('gv_receipt_include_logo') : null;

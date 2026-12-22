@@ -49,7 +49,7 @@ const ADMIN_WIFI_PREFIX = 'GVADMINSYNC:';
 
 function isAndroidNative(): boolean {
   try {
-    return Capacitor.isNativePlatform();
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
   } catch {
     return false;
   }
@@ -68,11 +68,12 @@ function getLocalSync(): LocalSyncPlugin | undefined {
 async function tryWiFiDirectShare(payload: string): Promise<string | null> {
   try {
     const token = randomToken();
-    const { port, ssid, pass } = await WiFiDirect.startShare({ token, payload });
-    return buildWDQr(token, port, ssid, pass);
+    const { port, ssid, pass, address } = await WiFiDirect.startShare({ token, payload });
+    return buildWDQr(token, port, ssid, pass, address);
   } catch (e) {
     if (isWifiOffError(e)) throw new Error('Activa el Wi-Fi y vuelve a tocar el botón.');
-    return null;
+    if ((e as { code?: string })?.code === 'UNSUPPORTED' || /not implemented|not available/i.test(String(e))) return null;
+    throw e;
   }
 }
 

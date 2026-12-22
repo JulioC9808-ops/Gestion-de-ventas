@@ -115,7 +115,7 @@ export function readLicense(): LicenseState {
 }
 
 export function persistLicense(state: LicenseState): LicenseState {
-  const withSeen: LicenseState = { ...state, lastSeenAt: Date.now() };
+  const withSeen: LicenseState = state.type === 'none' ? state : { ...state, lastSeenAt: Date.now() };
   localStorage.setItem(LICENSE_KEY, JSON.stringify(withSeen));
   return withSeen;
 }
@@ -410,7 +410,7 @@ export default function LicenseGate({ children }: LicenseGateProps) {
           toast.success(`¡Licencia autorizada por ${res.days} días activada con éxito!`);
         }
       } else {
-        setError(res.reason || 'Clave de licencia criptográfica no válida');
+        setError(('reason' in res && res.reason) || 'Clave de licencia criptográfica no válida');
       }
     } else {
       setError('Clave de producto inválida. Verifica que esté bien escrita o solicita tu clave para este terminal.');
@@ -728,9 +728,9 @@ export default function LicenseGate({ children }: LicenseGateProps) {
 /** Info de licencia para otras pantallas (legado). */
 export function getLicenseInfo() {
   const state = readLicense();
-  if (state.type === 'lifetime') return { type: 'lifetime' as const, method: state.method || 'LEGACY' };
-  if (state.type === 'timed') return { type: 'timed' as const, daysLeft: daysLeftOf(state), method: state.method || 'LEGACY', plan: state.plan || 'T37' };
-  return { type: 'none' as const };
+  if (state.type === 'lifetime') return { type: 'lifetime' as const, method: state.method || 'LEGACY', deviceId: state.deviceId };
+  if (state.type === 'timed') return { type: 'timed' as const, daysLeft: daysLeftOf(state), method: state.method || 'LEGACY', plan: state.plan || 'T37', deviceId: state.deviceId };
+  return { type: 'none' as const, deviceId: undefined };
 }
 
 /** Activa de forma directa la Licencia Permanente desde el panel de desarrollador. */

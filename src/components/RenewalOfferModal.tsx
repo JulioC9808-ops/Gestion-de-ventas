@@ -216,7 +216,7 @@ Quedo a la espera de tu confirmación y la clave de activación. ¡Muchas gracia
       if (onKeyActivated) onKeyActivated();
       onClose();
     } else {
-      setKeyError(res.reason || 'Clave de activación no válida');
+      setKeyError(('reason' in res && res.reason) || 'Clave de activación no válida');
     }
   };
 

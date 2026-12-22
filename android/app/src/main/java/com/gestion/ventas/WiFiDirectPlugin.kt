@@ -5,337 +5,358 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.wifi.WifiManager
 import android.net.wifi.WpsInfo
 import android.net.wifi.p2p.WifiP2pConfig
-import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pManager
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import androidx.core.app.ActivityCompat
+import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
 import com.getcapacitor.JSObject
+import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.OutputStream
 import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 
-/**
- * Transferencia directa estilo Smart Switch:
- * - Admin: crea grupo WiFi Direct (nombre GV-<token>) + servidor HTTP local.
- * - Empleado: descubre el peer GV-<token>, conecta y descarga el payload nativamente.
- */
-@CapacitorPlugin(name = "WiFiDirect")
+/** Local, temporary Wi-Fi Direct session. Android keeps control of radio consent. */
+@CapacitorPlugin(name = "WiFiDirect", permissions = [
+    Permission(alias = "nearby", strings = [Manifest.permission.NEARBY_WIFI_DEVICES]),
+    Permission(alias = "location", strings = [Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION])
+])
 class WiFiDirectPlugin : Plugin() {
-
+    private val main = Handler(Looper.getMainLooper())
     private var manager: WifiP2pManager? = null
     private var channel: WifiP2pManager.Channel? = null
-    private var server: ServerSocket? = null
-    private var serverThread: Thread? = null
-    private var payload = ""
-    private var token = ""
-
-    // estado del lado empleado
-    private var pendingCall: PluginCall? = null
+    @Volatile private var server: ServerSocket? = null
+    private var shareCall: PluginCall? = null
+    private var receiveCall: PluginCall? = null
+    private var request: okhttp3.Call? = null
+    private var registered = false
+    private var connecting = false
+    private var fetching = false
+    private var ownedGroup = false
     private var pendingToken = ""
     private var pendingPort = 0
-    private var busy = false
+    private var pendingAddress = ""
+    private var receiveTimer: Runnable? = null
+    private var shareTimer: Runnable? = null
 
-    private fun ensurePermissions(call: PluginCall): Boolean {
-        val activity = activity ?: return false
-        val needed = if (Build.VERSION.SDK_INT >= 33) {
-            arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
-        } else {
-            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    private fun permissionAlias() = if (Build.VERSION.SDK_INT >= 33) "nearby" else "location"
+
+    private fun prepare(call: PluginCall) {
+        if (shareCall != null || receiveCall != null || server != null) {
+            call.reject("Ya hay una transferencia abierta. Ciérrala antes de iniciar otra.", "BUSY")
+            return
         }
-        val missing = needed.filter {
-            ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
+        if (!context.packageManager.hasSystemFeature("android.hardware.wifi.direct")) {
+            call.reject("Este teléfono no dispone de Wi-Fi Direct.", "UNSUPPORTED")
+            return
         }
-        if (missing.isEmpty()) return true
-        ActivityCompat.requestPermissions(activity, missing.toTypedArray(), 9911)
-        call.reject("Acepta el permiso de dispositivos cercanos e intenta de nuevo.")
-        return false
+        if (getPermissionState(permissionAlias()) != PermissionState.GRANTED) {
+            requestPermissionForAlias(permissionAlias(), call, "permissionResult")
+            return
+        }
+        continueWithRadio(call)
     }
 
-    /** Enciende el Wi-Fi solo si está apagado (Android 9 directo; 10+ abre el panel rápido). */
-    private fun ensureWifiOn(call: PluginCall): Boolean {
-        val ctx = activity ?: return false
-        val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return true
-        if (wm.isWifiEnabled) return true
-        if (Build.VERSION.SDK_INT < 29) {
-            @Suppress("DEPRECATION")
-            if (wm.setWifiEnabled(true)) return true
-        } else {
-            try { ctx.startActivity(Intent(Settings.Panel.ACTION_WIFI)) } catch (ignored: Exception) {}
+    @PermissionCallback
+    private fun permissionResult(call: PluginCall) {
+        if (getPermissionState(permissionAlias()) != PermissionState.GRANTED) {
+            call.reject("Permite dispositivos cercanos (o ubicación en Android antiguo) para conectar los teléfonos.", "PERMISSION_DENIED")
+            return
         }
-        call.reject("WIFI_OFF: Activa el Wi-Fi en el panel y vuelve a intentarlo.")
-        return false
+        continueWithRadio(call)
     }
 
-    private val main = Handler(Looper.getMainLooper())
-
-    private fun p2p(): WifiP2pManager? {
-        if (manager == null) {
-            manager = activity?.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
-            channel = manager?.initialize(activity, activity.mainLooper, null)
+    private fun continueWithRadio(call: PluginCall) {
+        try {
+            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            if (!wifi.isWifiEnabled) {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    startActivityForResult(call, Intent(Settings.Panel.ACTION_WIFI), "wifiResult")
+                } else {
+                    @Suppress("DEPRECATION")
+                    val enabled = wifi.setWifiEnabled(true)
+                    if (!enabled) {
+                        startActivityForResult(call, Intent(Settings.ACTION_WIFI_SETTINGS), "wifiResult")
+                    } else {
+                        waitForWifi(call, 0)
+                    }
+                }
+                return
+            }
+            checkLocation(call)
+        } catch (e: Exception) {
+            call.reject("No se pudo preparar el Wi-Fi. Comprueba los ajustes del teléfono.", e)
         }
-        return manager
     }
 
-    // ================= LADO ADMIN =================
+    private fun waitForWifi(call: PluginCall, attempt: Int) {
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        if (wifi.isWifiEnabled) checkLocation(call)
+        else if (attempt < 20) main.postDelayed({ waitForWifi(call, attempt + 1) }, 250)
+        else call.reject("El Wi-Fi sigue apagado. Actívalo y vuelve a intentarlo.", "WIFI_OFF")
+    }
+
+    @ActivityCallback
+    private fun wifiResult(call: PluginCall, result: ActivityResult) { waitForWifi(call, 0) }
+
+    private fun checkLocation(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < 33) {
+            val location = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            if (!location.isLocationEnabled) {
+                startActivityForResult(call, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS), "locationResult")
+                return
+            }
+        }
+        begin(call)
+    }
+
+    @ActivityCallback
+    private fun locationResult(call: PluginCall, result: ActivityResult) {
+        val location = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        if (!location.isLocationEnabled) call.reject("Android necesita la ubicación activada para encontrar dispositivos Wi-Fi Direct.", "LOCATION_OFF")
+        else begin(call)
+    }
+
+    private fun begin(call: PluginCall) {
+        try {
+            if (manager == null) {
+                manager = context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
+                channel = manager?.initialize(context, Looper.getMainLooper(), null)
+            }
+            if (manager == null || channel == null) {
+                call.reject("Wi-Fi Direct no disponible.", "UNSUPPORTED")
+                return
+            }
+            if (call.methodName == "startShare") beginShare(call) else beginReceive(call)
+        } catch (e: Exception) { call.reject("No se pudo iniciar la conexión directa.", e) }
+    }
 
     @PluginMethod
     fun startShare(call: PluginCall) {
-        if (!ensurePermissions(call)) return
-        if (!ensureWifiOn(call)) return
-        val t = call.getString("token") ?: ""
-        val p = call.getString("payload") ?: ""
-        if (t.isEmpty() || p.isEmpty()) { call.reject("Faltan datos para compartir"); return }
-        val mgr = p2p() ?: run { call.reject("WiFi Direct no disponible"); return }
-
-        token = t
-        payload = p
-
-        // 1) Nombre visible del grupo = GV-<token> (así el empleado lo identifica).
-        //    setDeviceName() es una API oculta del framework; se invoca por reflexión.
-        try {
-            val method = WifiP2pManager::class.java.getMethod(
-                "setDeviceName",
-                WifiP2pManager.Channel::class.java,
-                String::class.java,
-                WifiP2pManager.ActionListener::class.java
-            )
-            method.invoke(mgr, channel, "GV-$token", null)
-        } catch (ignored: Exception) {
-            // Algunos fabricantes no exponen setDeviceName; se ignora.
+        val token = call.getString("token") ?: ""
+        val payload = call.getString("payload") ?: ""
+        if (!token.matches(Regex("[A-Za-z0-9-]{16,128}")) || payload.isEmpty()) {
+            call.reject("Faltan datos válidos para compartir.")
+            return
         }
-
-        // 2) Quitar grupo previo y crear uno nuevo (el teléfono actúa como punto de acceso directo)
-        val create = {
-            mgr.createGroup(channel, object : WifiP2pManager.ActionListener {
-                override fun onSuccess() { openServerAndResolve(call, 0) }
-                override fun onFailure(reason: Int) {
-                    call.reject("No se pudo crear el grupo WiFi Direct (código $reason)")
-                }
-            })
-        }
-        try {
-            mgr.removeGroup(channel, object : WifiP2pManager.ActionListener {
-                override fun onSuccess() { main.postDelayed({ create() }, 300) }
-                override fun onFailure(reason: Int) { create() }
-            })
-        } catch (ignored: Exception) { create() }
+        prepare(call)
     }
 
-    /** Abre el servidor y devuelve puerto + nombre/clave del grupo para meterlos en el QR. */
-    private fun openServerAndResolve(call: PluginCall, attempt: Int) {
-        manager?.requestGroupInfo(channel) { group ->
-            if ((group == null || group.networkName.isNullOrEmpty()) && attempt < 10) {
-                main.postDelayed({ openServerAndResolve(call, attempt + 1) }, 400)
+    private fun beginShare(call: PluginCall) {
+        shareCall = call
+        ownedGroup = true
+        val timer = Runnable { if (shareCall === call) failShare("No se pudo crear la red directa. Intenta de nuevo.") }
+        shareTimer = timer
+        main.postDelayed(timer, 30000)
+        manager!!.createGroup(channel, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() { groupReady(call, 0) }
+            override fun onFailure(reason: Int) { failShare("No se pudo crear la red directa (código $reason).") }
+        })
+    }
+
+    private fun groupReady(call: PluginCall, attempt: Int) {
+        if (shareCall !== call) return
+        manager!!.requestGroupInfo(channel) { group ->
+            if (shareCall !== call) return@requestGroupInfo
+            if (group == null || group.networkName.isNullOrBlank() || group.passphrase.isNullOrBlank()) {
+                if (attempt < 30) main.postDelayed({ groupReady(call, attempt + 1) }, 300)
+                else failShare("No se pudieron leer los datos de la red. Intenta de nuevo.")
                 return@requestGroupInfo
             }
             try {
-                stopServer()
-                server = ServerSocket(0)
+                val srv = ServerSocket(0)
+                server = srv
+                val token = call.getString("token")!!
+                val payload = call.getString("payload")!!
+                Thread({ serve(srv, token, payload) }, "geven-direct-server").start()
+                shareTimer?.let { main.removeCallbacks(it) }
+                val expiry = Runnable { stopServer(); removeOwnedGroup() }
+                shareTimer = expiry
+                main.postDelayed(expiry, 10 * 60 * 1000L)
                 val res = JSObject()
-                res.put("port", server?.localPort ?: 0)
-                res.put("ssid", group?.networkName ?: "")
-                res.put("pass", group?.passphrase ?: "")
+                res.put("port", srv.localPort)
+                res.put("ssid", group.networkName)
+                res.put("pass", group.passphrase)
+                res.put("address", group.owner?.deviceAddress ?: "")
+                shareCall = null
                 call.resolve(res)
-                serverThread = Thread({ serveLoop() }, "wd-server")
-                serverThread?.start()
-            } catch (e: Exception) {
-                call.reject("No se pudo abrir la transferencia directa", e)
-            }
+            } catch (e: Exception) { failShare("No se pudo abrir el servidor local.") }
         }
     }
 
-    @PluginMethod
-    fun stopShare(call: PluginCall) {
-        stopServer()
-        try { manager?.removeGroup(channel, null) } catch (ignored: Exception) {}
-        call.resolve()
-    }
-
-    private fun stopServer() {
-        try { server?.close() } catch (ignored: Exception) {}
-        server = null
-        serverThread = null
-    }
-
-    private fun serveLoop() {
-        val srv = server ?: return
-        while (srv != server || server == null) break
-        while (true) {
-            val s = server ?: return
-            if (s.isClosed) return
+    private fun serve(srv: ServerSocket, token: String, payload: String) {
+        while (!srv.isClosed && server === srv) {
             try {
-                val socket = s.accept()
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-                val request = reader.readLine()
-                val valid = request != null && request.startsWith("GET /sync/$token ")
-                val body = (if (valid) payload else "Not found").toByteArray(StandardCharsets.UTF_8)
-                val headers = ("HTTP/1.1 " + (if (valid) "200 OK" else "404 Not Found") + "\r\n"
-                        + "Content-Type: text/plain; charset=utf-8\r\n"
-                        + "Access-Control-Allow-Origin: *\r\n"
-                        + "Cache-Control: no-store\r\n"
-                        + "Content-Length: " + body.size + "\r\nConnection: close\r\n\r\n")
-                val out: OutputStream = socket.getOutputStream()
-                out.write(headers.toByteArray(StandardCharsets.UTF_8))
-                out.write(body)
-                out.flush()
-                socket.close()
-            } catch (ignored: Exception) {
-                if (server == null || server!!.isClosed) return
-            }
-        }
-    }
-
-    // ================= LADO EMPLEADO =================
-
-    private val p2pReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            when (intent.action) {
-                WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> {
-                    if (ActivityCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
-                        Build.VERSION.SDK_INT < 33) return
-                    manager?.requestPeers(channel) { peers ->
-                        val target = peers.deviceList.firstOrNull { it.deviceName == "GV-$pendingToken" }
-                        if (target != null && !busy) {
-                            busy = true
-                            val config = WifiP2pConfig().apply {
-                                deviceAddress = target.deviceAddress
-                                wps.setup = WpsInfo.PBC
-                            }
-                            manager?.connect(channel, config, object : WifiP2pManager.ActionListener {
-                                override fun onSuccess() { /* espera CONNECTION_CHANGED */ }
-                                override fun onFailure(reason: Int) {
-                                    fail("No se pudo conectar al admin (código $reason)")
-                                }
-                            })
-                        }
+                srv.accept().use { socket ->
+                    socket.soTimeout = 10000
+                    val line = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8).readLine()
+                    val valid = line == "GET /sync/$token HTTP/1.1" || line == "GET /sync/$token HTTP/1.0"
+                    val body = (if (valid) payload else "Not found").toByteArray(StandardCharsets.UTF_8)
+                    val headers = "HTTP/1.1 ${if (valid) "200 OK" else "404 Not Found"}\r\n" +
+                        "Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n" +
+                        "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                    socket.getOutputStream().apply {
+                        write(headers.toByteArray(StandardCharsets.UTF_8)); write(body); flush()
                     }
                 }
-                WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
-                    manager?.requestConnectionInfo(channel) { info: WifiP2pInfo ->
-                        if (info.groupFormed && pendingCall != null) {
-                            val host = info.groupOwnerAddress?.hostAddress ?: "192.168.49.1"
-                            Thread({
-                                try {
-                                    val client = OkHttpClient.Builder()
-                                        .connectTimeout(15, TimeUnit.SECONDS)
-                                        .readTimeout(60, TimeUnit.SECONDS)
-                                        .build()
-                                    val resp = client.newCall(
-                                        Request.Builder()
-                                            .url("http://$host:$pendingPort/sync/$pendingToken")
-                                            .build()
-                                    ).execute()
-                                    val body = resp.body?.string()
-                                        ?: throw Exception("Respuesta vacía")
-                                    val res = JSObject(); res.put("payload", body)
-                                    resolvePending(res)
-                                } catch (e: Exception) {
-                                    fail("No se pudo recibir los datos: ${e.message}")
-                                }
-                            }, "wd-fetch").start()
-                        }
-                    }
-                }
-            }
+            } catch (ignored: Exception) { if (srv.isClosed) return }
         }
     }
 
     @PluginMethod
     fun receiveShare(call: PluginCall) {
-        if (!ensurePermissions(call)) return
-        if (pendingCall != null) { call.reject("Ya hay una recepción en curso"); return }
-        val mgr = p2p() ?: run { call.reject("WiFi Direct no disponible"); return }
-        pendingToken = call.getString("token") ?: ""
-        pendingPort = (call.getInt("port") ?: 0)
-        if (pendingToken.isEmpty() || pendingPort <= 0) { call.reject("QR inválido"); return }
-        if (!ensureWifiOn(call)) return
-        val ssid = call.getString("ssid") ?: ""
-        val pass = call.getString("pass") ?: ""
-        pendingCall = call
-        // Tiempo máximo de espera
-        main.postDelayed({ if (pendingCall === call) fail("No se encontró el dispositivo emisor. Acércalos e intenta de nuevo.") }, 45000)
-
-        val filter = IntentFilter().apply {
-            addAction(WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION)
-            addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
-        }
-        activity.registerReceiver(p2pReceiver, filter)
-
-        // Android 10+: conexión directa con nombre y clave del QR (sin buscar ni confirmar).
-        if (Build.VERSION.SDK_INT >= 29 && ssid.isNotEmpty() && pass.length >= 8) {
-            busy = true
-            val cfg = WifiP2pConfig.Builder()
-                .setNetworkName(ssid)
-                .setPassphrase(pass)
-                .enablePersistentMode(false)
-                .build()
-            mgr.connect(channel, cfg, object : WifiP2pManager.ActionListener {
-                override fun onSuccess() { /* espera CONNECTION_CHANGED */ }
-                override fun onFailure(reason: Int) {
-                    busy = false
-                    mgr.discoverPeers(channel, null)
-                }
-            })
+        val token = call.getString("token") ?: ""
+        val port = call.getInt("port") ?: 0
+        if (!token.matches(Regex("[A-Za-z0-9-]{16,128}")) || port !in 1..65535) {
+            call.reject("El QR de conexión no es válido.")
             return
         }
+        prepare(call)
+    }
 
-        mgr.discoverPeers(channel, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() { /* llega PEERS_CHANGED */ }
-            override fun onFailure(reason: Int) {
-                fail("No se pudo buscar el admin (código $reason)")
+    private fun beginReceive(call: PluginCall) {
+        receiveCall = call
+        pendingToken = call.getString("token")!!
+        pendingPort = call.getInt("port")!!
+        pendingAddress = call.getString("address") ?: ""
+        connecting = false
+        fetching = false
+        val timer = Runnable { if (receiveCall === call) finishReceive(null, "La conexión tardó demasiado. Mantén abierta la pantalla del emisor y vuelve a escanear.") }
+        receiveTimer = timer
+        main.postDelayed(timer, 90000)
+        try {
+            val filter = IntentFilter().apply {
+                addAction(WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION)
+                addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
             }
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            registered = true
+            val ssid = call.getString("ssid") ?: ""
+            val pass = call.getString("pass") ?: ""
+            if (Build.VERSION.SDK_INT >= 29 && ssid.isNotEmpty() && pass.length in 8..63) {
+                val config = WifiP2pConfig.Builder().setNetworkName(ssid).setPassphrase(pass)
+                    .enablePersistentMode(false).build()
+                connect(config)
+            } else if (pendingAddress.matches(Regex("([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}"))) {
+                manager!!.discoverPeers(channel, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() { /* peers broadcast */ }
+                    override fun onFailure(reason: Int) { finishReceive(null, "No se pudo buscar al emisor (código $reason).") }
+                })
+            } else {
+                finishReceive(null, "Este QR es antiguo. Genera uno nuevo en el dispositivo emisor.")
+            }
+        } catch (e: Exception) { finishReceive(null, "No se pudo conectar: ${e.message}") }
+    }
+
+    private fun connect(config: WifiP2pConfig) {
+        if (connecting || receiveCall == null) return
+        connecting = true
+        ownedGroup = true
+        manager!!.connect(channel, config, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() { readConnection() }
+            override fun onFailure(reason: Int) { finishReceive(null, "No se pudo conectar al emisor (código $reason). Vuelve a escanear.") }
         })
     }
 
-    private fun resolvePending(res: JSObject) {
-        try { activity.unregisterReceiver(p2pReceiver) } catch (ignored: Exception) {}
-        try { manager?.removeGroup(channel, null) } catch (ignored: Exception) {}
-        pendingCall?.resolve(res)
-        pendingCall = null
-        busy = false
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (receiveCall == null) return
+            try {
+                when (intent.action) {
+                    WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> manager?.requestPeers(channel) { peers ->
+                        val peer = peers.deviceList.firstOrNull { it.deviceAddress.equals(pendingAddress, true) }
+                        if (peer != null && !connecting) {
+                            connect(WifiP2pConfig().apply { deviceAddress = peer.deviceAddress; wps.setup = WpsInfo.PBC })
+                        }
+                    }
+                    WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> readConnection()
+                }
+            } catch (e: Exception) { finishReceive(null, "La conexión se interrumpió.") }
+        }
     }
 
-    private fun fail(msg: String) {
-        try { activity.unregisterReceiver(p2pReceiver) } catch (ignored: Exception) {}
+    private fun readConnection() {
+        if (receiveCall == null || fetching) return
+        manager?.requestConnectionInfo(channel) { info ->
+            if (receiveCall == null || fetching || !info.groupFormed) return@requestConnectionInfo
+            val host = info.groupOwnerAddress?.hostAddress ?: return@requestConnectionInfo
+            fetching = true
+            val session = receiveCall
+            val url = "http://$host:$pendingPort/sync/$pendingToken"
+            Thread({
+                try {
+                    val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
+                        .readTimeout(60, TimeUnit.SECONDS).callTimeout(70, TimeUnit.SECONDS).build()
+                    val fetch = client.newCall(Request.Builder().url(url).build())
+                    request = fetch
+                    fetch.execute().use { response ->
+                        if (!response.isSuccessful) throw Exception("El emisor rechazó este QR.")
+                        val body = response.body?.string() ?: throw Exception("Respuesta vacía.")
+                        main.post { if (receiveCall === session) finishReceive(body, null) }
+                    }
+                } catch (e: Exception) {
+                    main.post { if (receiveCall === session) finishReceive(null, "No se pudieron recibir los datos: ${e.message}") }
+                }
+            }, "geven-direct-receive").start()
+        }
+    }
+
+    private fun finishReceive(payload: String?, error: String?) {
+        val call = receiveCall ?: return
+        receiveCall = null
+        receiveTimer?.let { main.removeCallbacks(it) }; receiveTimer = null
+        request?.cancel(); request = null
+        if (registered) { try { context.unregisterReceiver(receiver) } catch (ignored: Exception) {}; registered = false }
+        try { manager?.stopPeerDiscovery(channel, null) } catch (ignored: Exception) {}
+        removeOwnedGroup()
+        connecting = false; fetching = false
+        if (error != null) call.reject(error)
+        else call.resolve(JSObject().apply { put("payload", payload) })
+    }
+
+    private fun failShare(message: String) {
+        val call = shareCall
+        shareCall = null
+        stopServer(); removeOwnedGroup()
+        call?.reject(message)
+    }
+
+    private fun stopServer() {
+        shareTimer?.let { main.removeCallbacks(it) }; shareTimer = null
+        try { server?.close() } catch (ignored: Exception) {}
+        server = null
+    }
+
+    private fun removeOwnedGroup() {
+        if (!ownedGroup) return
+        ownedGroup = false
         try { manager?.removeGroup(channel, null) } catch (ignored: Exception) {}
-        pendingCall?.reject(msg)
-        pendingCall = null
-        busy = false
     }
 
     @PluginMethod
-    fun cancelReceive(call: PluginCall) {
-        try { manager?.stopPeerDiscovery(channel, null) } catch (ignored: Exception) {}
-        try { manager?.removeGroup(channel, null) } catch (ignored: Exception) {}
-        if (pendingCall != null) {
-            try { activity.unregisterReceiver(p2pReceiver) } catch (ignored: Exception) {}
-            pendingCall?.reject("Cancelado")
-            pendingCall = null
-            busy = false
-        }
-        call.resolve()
-    }
+    fun stopShare(call: PluginCall) { failShare("Transferencia cancelada."); call.resolve() }
+
+    @PluginMethod
+    fun cancelReceive(call: PluginCall) { finishReceive(null, "Recepción cancelada."); call.resolve() }
 
     override fun handleOnDestroy() {
-        stopServer()
-        try { manager?.removeGroup(channel, null) } catch (ignored: Exception) {}
+        finishReceive(null, "La aplicación se cerró.")
+        failShare("La aplicación se cerró.")
         super.handleOnDestroy()
     }
 }

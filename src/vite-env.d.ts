@@ -16,7 +16,7 @@ interface Window {
     };
     updates?: {
       onProgress: (cb: (percent: number) => void) => void;
-      check: () => void;
+      check: () => Promise<unknown>;
       applyChanges?: () => Promise<unknown>;
       [key: string]: unknown;
     };

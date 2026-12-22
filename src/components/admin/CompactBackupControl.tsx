@@ -74,6 +74,8 @@ export default function CompactBackupControl() {
     setImporting(true);
     try {
       applyBackup({
+        v: 1,
+        createdAt: new Date().toISOString(),
         products: previewData.products,
         stock: previewData.stock,
         movements: previewData.movements,
@@ -101,6 +103,8 @@ export default function CompactBackupControl() {
     setImporting(true);
     try {
       applyBackup({
+        v: 1,
+        createdAt: new Date().toISOString(),
         products: autoInfo.oldData.products,
         stock: autoInfo.oldData.stock,
         movements: autoInfo.oldData.movements,
