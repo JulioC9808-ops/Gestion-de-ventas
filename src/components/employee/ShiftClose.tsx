@@ -43,6 +43,7 @@ export default function ShiftClose() {
   const [scanAckOpen, setScanAckOpen] = useState(false);
   const [shareCode, setShareCode] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
+  const [shareAttempt, setShareAttempt] = useState(0);
   const mobile = isMobileDevice();
 
   // If a pending shift exists for this user, jump straight to sync screen
@@ -249,14 +250,14 @@ export default function ShiftClose() {
     setShareCode(null);
     setShareError(null);
     startShiftShare(finalReport)
-      .then(code => { if (active) setShareCode(code); })
+      .then(code => { if (active) setShareCode(code); else void stopShiftShare(); })
       .catch(err => { if (active) setShareError(err instanceof Error ? err.message : 'No se pudo iniciar la sincronización.'); });
     return () => {
       active = false;
       stopShiftShare();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, finalReport?.id]);
+  }, [step, finalReport?.id, shareAttempt]);
 
   const handleAckScan = (text: string) => {
     setScanAckOpen(false);
@@ -289,7 +290,8 @@ export default function ShiftClose() {
           </div>
           <h1 className="text-xl font-display font-bold">Sincroniza tu turno</h1>
           <p className="text-sm text-muted-foreground">
-            Conecta tu celular a la misma red Wi‑Fi que el dispositivo del Admin y muéstrale este QR para que lo escanee.
+            Muéstrale este QR al Admin: entre teléfonos Android se conectan por Wi‑Fi Direct, sin punto de acceso manual.
+            Si el Admin usa PC, conecta ambos a la misma red Wi‑Fi.
             Cuando él te muestre su QR de confirmación, escanéalo aquí para poder cerrar sesión.
           </p>
 
@@ -302,6 +304,12 @@ export default function ShiftClose() {
               <p className="text-sm text-muted-foreground">Preparando código…</p>
             )}
           </div>
+
+          {shareError && (
+            <Button variant="outline" className="w-full" onClick={() => setShareAttempt(n => n + 1)}>
+              Reintentar conexión
+            </Button>
+          )}
 
           <div className="bg-warning/10 border border-warning/30 rounded-lg p-3 text-xs text-warning text-left">
             ⚠️ <strong>Importante:</strong> Si no sincronizas este turno con el Admin,

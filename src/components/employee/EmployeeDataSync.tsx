@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import QrScannerModal from '@/components/QrScannerModal';
 import HelpTip from '@/components/HelpTip';
 import { useData } from '@/contexts/DataContext';
-import { receiveEmployeeShare } from '@/lib/syncTransport';
+import { receiveEmployeeShare, cancelSyncReceive } from '@/lib/syncTransport';
 
 export default function EmployeeDataSync() {
   const { applyBackup } = useData();
@@ -44,14 +44,14 @@ export default function EmployeeDataSync() {
           <RefreshCw className="h-8 w-8 text-primary" />
         </div>
         <h2 className="font-display text-lg font-bold">Recibir respaldo del jefe</h2>
-        <p className="text-sm text-muted-foreground">Conecta ambos dispositivos a la misma red Wi‑Fi y escanea el QR del empleado que aparece en Ajustes → Usuarios.</p>
+        <p className="text-sm text-muted-foreground">Escanea el QR del empleado que aparece en Ajustes → Usuarios del jefe. Entre teléfonos Android la conexión es directa, sin crear un punto de acceso. Si el jefe usa PC, conecta ambos a la misma red Wi‑Fi. Acepta los permisos que pida Android.</p>
         <Button className="w-full" onClick={() => setScanOpen(true)}>
           <ScanLine className="mr-2 h-4 w-4" /> Escanear QR del jefe
         </Button>
       </div>
       <QrScannerModal
         open={scanOpen}
-        onClose={() => setScanOpen(false)}
+        onClose={() => { setScanOpen(false); void cancelSyncReceive(); }}
         onScan={handleScan}
         keepOpen
         title="Actualizar datos"

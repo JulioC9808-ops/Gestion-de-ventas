@@ -41,6 +41,7 @@ class WiFiDirectPlugin : Plugin() {
     private var manager: WifiP2pManager? = null
     private var channel: WifiP2pManager.Channel? = null
     @Volatile private var server: ServerSocket? = null
+    private var preparingCall: PluginCall? = null
     private var shareCall: PluginCall? = null
     private var receiveCall: PluginCall? = null
     private var request: okhttp3.Call? = null
@@ -57,7 +58,7 @@ class WiFiDirectPlugin : Plugin() {
     private fun permissionAlias() = if (Build.VERSION.SDK_INT >= 33) "nearby" else "location"
 
     private fun prepare(call: PluginCall) {
-        if (shareCall != null || receiveCall != null || server != null) {
+        if (preparingCall != null || shareCall != null || receiveCall != null || server != null) {
             call.reject("Ya hay una transferencia abierta. Ciérrala antes de iniciar otra.", "BUSY")
             return
         }
@@ -65,6 +66,7 @@ class WiFiDirectPlugin : Plugin() {
             call.reject("Este teléfono no dispone de Wi-Fi Direct.", "UNSUPPORTED")
             return
         }
+        preparingCall = call
         if (getPermissionState(permissionAlias()) != PermissionState.GRANTED) {
             requestPermissionForAlias(permissionAlias(), call, "permissionResult")
             return
@@ -74,7 +76,9 @@ class WiFiDirectPlugin : Plugin() {
 
     @PermissionCallback
     private fun permissionResult(call: PluginCall) {
+        if (preparingCall !== call) return
         if (getPermissionState(permissionAlias()) != PermissionState.GRANTED) {
+            preparingCall = null
             call.reject("Permite dispositivos cercanos (o ubicación en Android antiguo) para conectar los teléfonos.", "PERMISSION_DENIED")
             return
         }
@@ -82,6 +86,7 @@ class WiFiDirectPlugin : Plugin() {
     }
 
     private fun continueWithRadio(call: PluginCall) {
+        if (preparingCall !== call) return
         try {
             val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             if (!wifi.isWifiEnabled) {
@@ -100,21 +105,24 @@ class WiFiDirectPlugin : Plugin() {
             }
             checkLocation(call)
         } catch (e: Exception) {
+            preparingCall = null
             call.reject("No se pudo preparar el Wi-Fi. Comprueba los ajustes del teléfono.", e)
         }
     }
 
     private fun waitForWifi(call: PluginCall, attempt: Int) {
+        if (preparingCall !== call) return
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         if (wifi.isWifiEnabled) checkLocation(call)
         else if (attempt < 20) main.postDelayed({ waitForWifi(call, attempt + 1) }, 250)
-        else call.reject("El Wi-Fi sigue apagado. Actívalo y vuelve a intentarlo.", "WIFI_OFF")
+        else { preparingCall = null; call.reject("El Wi-Fi sigue apagado. Actívalo y vuelve a intentarlo.", "WIFI_OFF") }
     }
 
     @ActivityCallback
     private fun wifiResult(call: PluginCall, result: ActivityResult) { waitForWifi(call, 0) }
 
     private fun checkLocation(call: PluginCall) {
+        if (preparingCall !== call) return
         if (Build.VERSION.SDK_INT < 33) {
             val location = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
             if (!location.isLocationEnabled) {
@@ -127,12 +135,15 @@ class WiFiDirectPlugin : Plugin() {
 
     @ActivityCallback
     private fun locationResult(call: PluginCall, result: ActivityResult) {
+        if (preparingCall !== call) return
         val location = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        if (!location.isLocationEnabled) call.reject("Android necesita la ubicación activada para encontrar dispositivos Wi-Fi Direct.", "LOCATION_OFF")
+        if (!location.isLocationEnabled) { preparingCall = null; call.reject("Android necesita la ubicación activada para encontrar dispositivos Wi-Fi Direct.", "LOCATION_OFF") }
         else begin(call)
     }
 
     private fun begin(call: PluginCall) {
+        if (preparingCall !== call) return
+        preparingCall = null
         try {
             if (manager == null) {
                 manager = context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
@@ -164,7 +175,10 @@ class WiFiDirectPlugin : Plugin() {
         shareTimer = timer
         main.postDelayed(timer, 30000)
         manager!!.createGroup(channel, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() { groupReady(call, 0) }
+            override fun onSuccess() {
+                if (shareCall === call) groupReady(call, 0)
+                else try { manager?.removeGroup(channel, null) } catch (ignored: Exception) {}
+            }
             override fun onFailure(reason: Int) { failShare("No se pudo crear la red directa (código $reason).") }
         })
     }
@@ -349,12 +363,25 @@ class WiFiDirectPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun stopShare(call: PluginCall) { failShare("Transferencia cancelada."); call.resolve() }
+    fun stopShare(call: PluginCall) {
+        if (preparingCall?.methodName == "startShare") {
+            preparingCall?.reject("Transferencia cancelada."); preparingCall = null
+        }
+        failShare("Transferencia cancelada.")
+        call.resolve()
+    }
 
     @PluginMethod
-    fun cancelReceive(call: PluginCall) { finishReceive(null, "Recepción cancelada."); call.resolve() }
+    fun cancelReceive(call: PluginCall) {
+        if (preparingCall?.methodName == "receiveShare") {
+            preparingCall?.reject("Recepción cancelada."); preparingCall = null
+        }
+        finishReceive(null, "Recepción cancelada.")
+        call.resolve()
+    }
 
     override fun handleOnDestroy() {
+        preparingCall?.reject("La aplicación se cerró."); preparingCall = null
         finishReceive(null, "La aplicación se cerró.")
         failShare("La aplicación se cerró.")
         super.handleOnDestroy()

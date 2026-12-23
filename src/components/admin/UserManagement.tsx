@@ -37,6 +37,7 @@ export default function UserManagement() {
   const [qrMode, setQrMode] = useState<'h24' | 'admin' | 'permanent'>('h24');
   const [qrPayload, setQrPayload] = useState<string | null>(null);
   const [qrError, setQrError] = useState<string | null>(null);
+  const [qrAttempt, setQrAttempt] = useState(0);
   const mobile = isMobileDevice();
 
   const visibleUsers = users.filter(u => u.role !== 'dev');
@@ -75,7 +76,9 @@ export default function UserManagement() {
     // SEGURIDAD: el respaldo solo lleva al usuario destino (nunca admins ni otros empleados).
     const targetOnly = users.filter(u => u.id === qrUser.id && u.role !== 'admin' && u.role !== 'dev');
 
-    startEmployeeShare({
+    stopEmployeeShare().then(() => {
+      if (cancelled) return null;
+      return startEmployeeShare({
       v: 3,
       account: {
         u: qrUser.username,
@@ -87,13 +90,14 @@ export default function UserManagement() {
       },
       license,
       backup: buildBackup({ products, stock, movements, users: targetOnly, reports, settings }),
+      });
     })
-      .then(code => { if (!cancelled) setQrPayload(code); })
+      .then(code => { if (!cancelled && code) setQrPayload(code); else if (code) void stopEmployeeShare(); })
       .catch(err => {
         if (!cancelled) setQrError(err instanceof Error ? err.message : 'No se pudo preparar el QR.');
       });
-    return () => { cancelled = true; };
-  }, [qrUser, qrMode, products, stock, movements, users, reports, settings, adminGrant?.expiresAt, isAdminPermanent]);
+    return () => { cancelled = true; void stopEmployeeShare(); };
+  }, [qrUser, qrMode, qrAttempt, products, stock, movements, users, reports, settings, adminGrant?.expiresAt, isAdminPermanent]);
 
   const openNew = () => {
     setEditing(null);
@@ -475,6 +479,7 @@ export default function UserManagement() {
                   ? <QrDisplay data={qrPayload} size={240} />
                   : <span className="text-xs text-black/60 text-center px-4">{qrError ?? 'Preparando…'}</span>}
               </div>
+              {qrError && <Button variant="outline" className="w-full" onClick={() => setQrAttempt(n => n + 1)}>Reintentar conexión</Button>}
               <div className="text-xs text-muted-foreground text-center">
                 Usuario: <code className="bg-secondary px-1 rounded">{qrUser.username}</code>
               </div>

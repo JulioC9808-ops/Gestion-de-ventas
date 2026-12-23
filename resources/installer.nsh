@@ -32,7 +32,11 @@
     ${EndIf}
     InitPluginsDir
     File /oname=$PLUGINSDIR\geven.ico "${BUILD_RESOURCES_DIR}\icon.ico"
-    File /oname=$PLUGINSDIR\license.txt "${BUILD_RESOURCES_DIR}\license.txt"
+    !tempfile GEVEN_LICENSE_UTF16
+    !system 'node "${BUILD_RESOURCES_DIR}/../scripts/prepare-installer-license.cjs" "${BUILD_RESOURCES_DIR}/license.txt" "${GEVEN_LICENSE_UTF16}"' = 0
+    File /oname=$PLUGINSDIR\license.txt "${GEVEN_LICENSE_UTF16}"
+    !delfile "${GEVEN_LICENSE_UTF16}"
+    !undef GEVEN_LICENSE_UTF16
     !insertmacro MUI_HEADER_TEXT "Bienvenido a GEVEN" "Gestión de Ventas · Instalación personal"
     nsDialogs::Create 1018
     Pop $GevenDialog
@@ -54,10 +58,10 @@
     ${NSD_CreateLabel} 12u 68u -24u 30u "Todo listo para instalar GEVEN en este equipo.$\r$\nTus datos existentes se conservarán al actualizar."
     Pop $GevenIntro
     SetCtlColors $GevenIntro 202124 FFFFFF
-    ${NSD_CreateButton} 12u 104u 130u 22u "Leer acuerdo de licencia"
+    ${NSD_CreateButton} 12u 148u 160u 22u "Leer acuerdo de licencia"
     Pop $GevenLicenseButton
     ${NSD_OnClick} $GevenLicenseButton GevenToggleLicense
-    ${NSD_CreateLabel} 12u 138u -24u 34u "Al pulsar Aceptar e Instalar aceptas el acuerdo de licencia.$\r$\nSe crearán accesos directos y se abrirá GEVEN al terminar."
+    ${NSD_CreateLabel} 12u 104u -24u 34u "Al pulsar Aceptar e Instalar aceptas el acuerdo de licencia.$\r$\nSe crearán accesos directos y se abrirá GEVEN al terminar."
     Pop $GevenTerms
     SetCtlColors $GevenTerms 60646C FFFFFF
     ; Vista de licencia dentro de la misma tarjeta, texto íntegro y desplazable.
@@ -76,12 +80,12 @@
     Pop $0
     ${If} $GevenLicenseOpen == 0
       StrCpy $GevenLicenseOpen 1
-      ; La licencia está en UTF-8; ReadFileStr de System la decodifica completa.
+      ; El compilador convierte la licencia original a UTF-16 sin modificarla.
       FileOpen $1 "$PLUGINSDIR\license.txt" r
-      StrCpy $2 ""
+      SendMessage $GevenLicenseText ${WM_SETTEXT} 0 "STR:"
       ${Do}
         ClearErrors
-        FileReadUTF8 $1 $3
+        FileReadUTF16LE $1 $3
         ${If} ${Errors}
           ${ExitDo}
         ${EndIf}
@@ -97,7 +101,6 @@
       ShowWindow $GevenTerms ${SW_HIDE}
       ShowWindow $GevenLicenseText ${SW_SHOW}
       ; Botón de retorno bajo la licencia.
-      System::Call 'user32::SetWindowPos(p $GevenLicenseButton, p 0, i 18, i 215, i 210, i 32, i 0x0040)'
       SendMessage $GevenLicenseButton ${WM_SETTEXT} 0 "STR:Volver a la bienvenida"
     ${Else}
       StrCpy $GevenLicenseOpen 0
@@ -106,7 +109,6 @@
       ShowWindow $GevenTitle ${SW_SHOW}
       ShowWindow $GevenIntro ${SW_SHOW}
       ShowWindow $GevenTerms ${SW_SHOW}
-      System::Call 'user32::SetWindowPos(p $GevenLicenseButton, p 0, i 18, i 160, i 210, i 32, i 0x0040)'
       SendMessage $GevenLicenseButton ${WM_SETTEXT} 0 "STR:Leer acuerdo de licencia"
     ${EndIf}
   FunctionEnd
@@ -118,7 +120,7 @@
     GetDlgItem $0 $HWNDPARENT 3
     EnableWindow $0 0
     ${NSD_FreeIcon} $GevenIcon
-    DeleteObject $GevenFont
+    System::Call 'gdi32::DeleteObject(p $GevenFont)'
   FunctionEnd
 !macroend
 

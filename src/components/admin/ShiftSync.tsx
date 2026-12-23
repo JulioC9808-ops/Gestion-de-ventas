@@ -13,6 +13,7 @@ import { buildBackup } from '@/lib/backup';
 import { isDeviceLicensed } from '@/lib/deviceLicense';
 import {
   receiveShiftShare,
+  cancelSyncReceive,
   startAdminShare,
   stopAdminShare,
   receiveAdminShare,
@@ -263,7 +264,7 @@ export default function ShiftSync() {
       {/* Modal Escáner de Cierre de Turno de Empleado */}
       <QrScannerModal
         open={scanShiftOpen}
-        onClose={() => setScanShiftOpen(false)}
+        onClose={() => { setScanShiftOpen(false); void cancelSyncReceive(); }}
         onScan={handleShiftScan}
         keepOpen
         title="Escanear Cierre de Turno"
@@ -273,7 +274,7 @@ export default function ShiftSync() {
       {/* Modal Escáner de Sincronización Admin ↔ Admin */}
       <QrScannerModal
         open={scanAdminOpen}
-        onClose={() => setScanAdminOpen(false)}
+        onClose={() => { setScanAdminOpen(false); void cancelSyncReceive(); }}
         onScan={handleAdminScan}
         keepOpen
         title="Escanear Datos de Administrador"

@@ -15,10 +15,11 @@ export interface WDQr {
   token: string;
   port: number;
   ssid?: string;
-  pass?: string; address?: string;
+  pass?: string;
+  address?: string;
 }
 
-/** QR estilo Zapya: token|puerto|nombreRed|clave (los dos últimos son opcionales). */
+/** QR estilo Zapya: token|puerto|nombreRed|clave (red, clave y dirección son opcionales). */
 export function buildWDQr(token: string, port: number, ssid = '', pass = '', address = ''): string {
   const parts = [token, String(port)];
   if (ssid && pass) parts.push(encodeURIComponent(ssid), encodeURIComponent(pass), encodeURIComponent(address));
@@ -38,7 +39,7 @@ export function parseWDQr(raw: string): WDQr | null {
       if (address) out.address = decodeURIComponent(address);
     }
   } catch {
-    // QR sin datos de red: se usará búsqueda de dispositivos
+    return null;
   }
   return out;
 }

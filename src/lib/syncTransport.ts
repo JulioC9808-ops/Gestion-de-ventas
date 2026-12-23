@@ -89,13 +89,21 @@ async function receiveWD(raw: string): Promise<string | null> {
   }
 }
 
+/** Cancelar desde el lector libera la conexión nativa pendiente. */
+export async function cancelSyncReceive(): Promise<void> {
+  if (!isAndroidNative()) return;
+  try { await WiFiDirect.cancelReceive(); } catch { /* El lector ya puede haberse cerrado. */ }
+}
+
 function randomToken(): string {
   try {
     if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   } catch {
     // fallback
   }
-  return Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
 export function encodeEmployeePackage(data: EmployeeSyncPackage): string {
@@ -191,7 +199,12 @@ export function decodeShiftPackage(encoded: string): ShiftReport | null {
   try {
     const json = LZString.decompressFromEncodedURIComponent(encoded);
     if (!json) return null;
-    return JSON.parse(json) as ShiftReport;
+    const report = JSON.parse(json) as ShiftReport;
+    if (!report || typeof report.id !== 'string' || !report.id ||
+        typeof report.employeeId !== 'string' || typeof report.employeeName !== 'string' ||
+        !Array.isArray(report.items) || !Array.isArray(report.transfers) || !Array.isArray(report.vipSales) ||
+        typeof report.totalSold !== 'number' || !Number.isFinite(report.totalSold)) return null;
+    return report;
   } catch {
     return null;
   }

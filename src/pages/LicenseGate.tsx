@@ -13,7 +13,7 @@ import {
   readLinkedLicense, saveLinkedLicense, isEmployeeLicenseActive,
   daysRemaining, hoursRemaining, clearEmployeeLicense, H24_MS,
 } from '@/lib/employeeLicense';
-import { receiveEmployeeShare } from '@/lib/syncTransport';
+import { receiveEmployeeShare, cancelSyncReceive } from '@/lib/syncTransport';
 import {
   verifyCryptographicLicense,
   formatFriendlyDeviceId,
@@ -696,7 +696,7 @@ export default function LicenseGate({ children }: LicenseGateProps) {
 
       <QrScannerModal
         open={scanOpen}
-        onClose={() => setScanOpen(false)}
+        onClose={() => { setScanOpen(false); void cancelSyncReceive(); }}
         onScan={handleEmployeeScan}
         keepOpen
         title="Activación de Dispositivo de Personal"
