@@ -15,10 +15,11 @@ export const ELTOQUE_SCHEDULE_KEY = 'eltoque_rates_schedule';
 
 const PROXY_URL = REMOTE_REGISTRY_URL;
 const FETCH_TIMEOUT_MS = 20000;
+export const RATES_REFRESH_MS = 5 * 60 * 1000;
 
 /** Monedas cripto que NO se muestran en ningún lugar de la app */
 const HIDDEN_CURRENCIES: string[] = [
-  'BTC', 'TRX', 'USDT', 'USDT_TRC20', 'ETH', 'BNB', 'SOL', 'XRP', 'DOGE', 'ADA', 'LTC'
+  'MLC', 'BTC', 'TRX', 'USDT', 'USDT_TRC20', 'ETH', 'BNB', 'SOL', 'XRP', 'DOGE', 'ADA', 'LTC'
 ];
 
 export interface CurrencyRate {
@@ -191,7 +192,7 @@ export function getRateDelta(code: string, current: ElToqueSnapshot): RateDelta 
   return { diff: 0, direction: 'equal' };
 }
 
-function parseApiResponse(json: unknown): CurrencyRate[] {
+export function parseApiResponse(json: unknown): CurrencyRate[] {
   if (json && typeof json === 'object' && (json as Record<string, unknown>).ok === false) {
     const errMsg = (json as Record<string, unknown>).error;
     throw new Error(typeof errMsg === 'string' ? errMsg : 'Error del servidor de tasas');
@@ -205,11 +206,17 @@ function parseApiResponse(json: unknown): CurrencyRate[] {
 
   // Unifica todos los posibles contenedores de tasas (automáticas y manuales)
   const candidateKeys = [
-    'tasas', 'trmi', 'trm', 'rates', 'data', 'manual_rates', 'manual', 'custom', 'custom_rates', 'tasas_manuales'
+    'tasas', 'trmi', 'trm', 'rates', 'data'
   ];
   for (const k of candidateKeys) {
     const sub = payload[k];
-    if (sub && typeof sub === 'object' && !Array.isArray(sub)) {
+    if (Array.isArray(sub)) {
+      for (const entry of sub) {
+        if (entry && typeof entry.moneda === 'string' && entry.tipo !== 'cripto') {
+          ratesObj[entry.moneda] = entry;
+        }
+      }
+    } else if (sub && typeof sub === 'object') {
       Object.assign(ratesObj, sub);
     }
   }
@@ -218,7 +225,7 @@ function parseApiResponse(json: unknown): CurrencyRate[] {
   for (const [key, val] of Object.entries(payload)) {
     if (
       !candidateKeys.includes(key) &&
-      !['date', 'fecha', 'timestamp', 'last_update', 'ok', 'status', 'error', 'source'].includes(key)
+      !['date', 'fecha', 'timestamp', 'last_update', 'ok', 'status', 'error', 'source', 'calculo', 'manual', 'manual_rates', 'custom', 'custom_rates', 'tasas_manuales'].includes(key)
     ) {
       if (typeof val === 'number' || (val && typeof val === 'object')) {
         ratesObj[key] = val;
@@ -232,12 +239,14 @@ function parseApiResponse(json: unknown): CurrencyRate[] {
     const code = normalizeCode(key);
     if (HIDDEN_CURRENCIES.includes(code)) continue;
 
-    if (typeof val === 'number') {
-      if (isFinite(val) && val > 0) {
-        list.push({ code, name: CURRENCY_NAMES[code] || code, value: val, sell: val });
+    if (typeof val === 'number' || typeof val === 'string') {
+      const number = Number(val);
+      if (isFinite(number) && number > 0) {
+        list.push({ code, name: CURRENCY_NAMES[code] || code, value: number, sell: number });
       }
     } else if (val && typeof val === 'object') {
       const o = val as Record<string, unknown>;
+      if (o.tipo === 'cripto') continue;
       const buyRaw = o.buy ?? o.compra ?? o.buy_price ?? o.compra_price;
       const sellRaw = o.sell ?? o.venta ?? o.sell_price ?? o.venta_price ?? o.price ?? o.valor ?? o.value;
       const buy = typeof buyRaw === 'number' ? buyRaw : typeof buyRaw === 'string' ? parseFloat(buyRaw) : undefined;
@@ -253,7 +262,7 @@ function parseApiResponse(json: unknown): CurrencyRate[] {
       if (value !== undefined) {
         list.push({
           code,
-          name: CURRENCY_NAMES[code] || (typeof o.name === 'string' ? o.name : code),
+          name: CURRENCY_NAMES[code] || (typeof o.nombre === 'string' ? o.nombre : typeof o.name === 'string' ? o.name : code),
           buy: validBuy,
           sell: validSell,
           value,
@@ -287,6 +296,18 @@ function parseApiResponse(json: unknown): CurrencyRate[] {
   return list;
 }
 
+export function snapshotFromResponse(json: Record<string, unknown>): ElToqueSnapshot {
+  const serverDate = typeof json.last_update === 'string' ? json.last_update :
+    typeof json.date === 'string' ? json.date : undefined;
+  const timestamp = serverDate && Number.isFinite(Date.parse(serverDate))
+    ? new Date(serverDate).toISOString() : new Date().toISOString();
+  return {
+    data: parseApiResponse(json), fetchedAt: timestamp,
+    lastUpdateDate: serverDate,
+    source: typeof json.source === 'string' ? json.source : 'elTOQUE',
+  };
+}
+
 let inFlightPromise: Promise<ElToqueSnapshot> | null = null;
 
 export async function fetchTasas(): Promise<ElToqueSnapshot> {
@@ -309,14 +330,7 @@ export async function fetchTasas(): Promise<ElToqueSnapshot> {
             });
             if (res.status !== 200) throw new Error(`Error de servidor (${res.status})`);
             const json = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
-            const rates = parseApiResponse(json);
-            const snapshot: ElToqueSnapshot = {
-              data: rates,
-              fetchedAt: new Date().toISOString(),
-              lastUpdateDate: (json as Record<string, unknown>)?.date as string ||
-                (json as Record<string, unknown>)?.last_update as string || undefined,
-              source: 'elTOQUE',
-            };
+            const snapshot = snapshotFromResponse(json);
             saveRatesToCache(snapshot);
             recordScheduledSync();
             return snapshot;
@@ -339,14 +353,7 @@ export async function fetchTasas(): Promise<ElToqueSnapshot> {
         });
         if (!response.ok) throw new Error(`Error de conexión (${response.status})`);
         const json = await response.json();
-        const rates = parseApiResponse(json);
-        const snapshot: ElToqueSnapshot = {
-          data: rates,
-          fetchedAt: new Date().toISOString(),
-          lastUpdateDate: (json as Record<string, unknown>)?.date as string ||
-            (json as Record<string, unknown>)?.last_update as string || undefined,
-          source: 'elTOQUE',
-        };
+        const snapshot = snapshotFromResponse(json);
         saveRatesToCache(snapshot);
         recordScheduledSync();
         return snapshot;
@@ -367,10 +374,7 @@ export async function fetchTasas(): Promise<ElToqueSnapshot> {
 
 function recordScheduledSync(): void {
   try {
-    const today = new Date().toISOString().slice(0, 10);
-    const hour = new Date().getHours();
-    const period = hour >= 10 && hour < 22 ? 'morning' : 'evening';
-    localStorage.setItem(ELTOQUE_SCHEDULE_KEY, JSON.stringify({ date: today, period, time: Date.now() }));
+    localStorage.setItem(ELTOQUE_SCHEDULE_KEY, JSON.stringify({ time: Date.now() }));
   } catch {
     // Silencioso
   }
@@ -378,21 +382,16 @@ function recordScheduledSync(): void {
 
 export function isScheduledUpdateDue(): boolean {
   try {
-    const hour = new Date().getHours();
-    const today = new Date().toISOString().slice(0, 10);
     const raw = localStorage.getItem(ELTOQUE_SCHEDULE_KEY);
-    const currentPeriod = hour >= 10 && hour < 22 ? 'morning' : 'evening';
     if (!raw) return true;
-    const parsed = JSON.parse(raw) as { date: string; period: string; time: number };
-    if (parsed.date !== today) return true;
-    if (parsed.period !== currentPeriod) return true;
-    return false;
+    const parsed = JSON.parse(raw) as { time?: number };
+    return !parsed.time || Date.now() - parsed.time >= RATES_REFRESH_MS || parsed.time > Date.now();
   } catch {
     return true;
   }
 }
 
-export async function getElToqueRates(): Promise<ElToqueFetchResult> {
+export async function getElToqueRates(force = false): Promise<ElToqueFetchResult> {
   const cached = loadCachedRates();
   if (!cached) {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -404,7 +403,7 @@ export async function getElToqueRates(): Promise<ElToqueFetchResult> {
     }
     try {
       const fresh = await fetchTasas();
-      return { snapshot: fresh, status: 'online' };
+      return { snapshot: fresh, status: 'online', message: Date.now() - Date.parse(fresh.fetchedAt) > 60 * 60 * 1000 ? 'La fuente conserva tasas anteriores; consulta la fecha de actualización.' : undefined };
     } catch (err) {
       return {
         snapshot: null,
@@ -413,11 +412,11 @@ export async function getElToqueRates(): Promise<ElToqueFetchResult> {
       };
     }
   }
-  if (!isScheduledUpdateDue()) {
+  if (!force && !isScheduledUpdateDue()) {
     return {
       snapshot: cached,
-      status: cached.source === 'elTOQUE' ? 'online' : 'cached',
-      message: cached.source === 'elTOQUE' ? undefined : 'Tasas locales guardadas',
+      status: 'cached',
+      message: Date.now() - Date.parse(cached.fetchedAt) > 60 * 60 * 1000 ? 'La fuente conserva tasas anteriores; consulta la fecha de actualización.' : undefined,
     };
   }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -429,7 +428,7 @@ export async function getElToqueRates(): Promise<ElToqueFetchResult> {
   }
   try {
     const fresh = await fetchTasas();
-    return { snapshot: fresh, status: 'online' };
+    return { snapshot: fresh, status: 'online', message: Date.now() - Date.parse(fresh.fetchedAt) > 60 * 60 * 1000 ? 'La fuente conserva tasas anteriores; consulta la fecha de actualización.' : undefined };
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : 'Error al consultar tasas';
     return { snapshot: cached, status: 'cached', message: `${errorMsg} — datos guardados` };
@@ -437,23 +436,27 @@ export async function getElToqueRates(): Promise<ElToqueFetchResult> {
 }
 
 export function initElToqueWatcher(onUpdate?: (result: ElToqueFetchResult) => void): () => void {
-  const tryRefresh = async () => {
+  const tryRefresh = async (force = false) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     const cached = loadCachedRates();
-    if (cached && !isScheduledUpdateDue()) return;
+    if (!force && cached && !isScheduledUpdateDue()) return;
     try {
-      const result = await getElToqueRates();
+      const result = await getElToqueRates(force);
       onUpdate?.(result);
     } catch {
       // Silencioso
     }
   };
-  setTimeout(tryRefresh, 1500);
-  const handleOnline = () => tryRefresh();
+  const initialId = setTimeout(() => tryRefresh(), 1500);
+  const handleOnline = () => tryRefresh(true);
+  const handleVisible = () => { if (document.visibilityState === 'visible') void tryRefresh(); };
+  document.addEventListener('visibilitychange', handleVisible);
   window.addEventListener('online', handleOnline);
-  const intervalId = setInterval(tryRefresh, 15 * 60 * 1000);
+  const intervalId = setInterval(() => tryRefresh(), RATES_REFRESH_MS);
   return () => {
     window.removeEventListener('online', handleOnline);
+    document.removeEventListener('visibilitychange', handleVisible);
+    clearTimeout(initialId);
     clearInterval(intervalId);
   };
 }

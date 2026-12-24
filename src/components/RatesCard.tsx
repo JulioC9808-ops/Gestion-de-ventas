@@ -11,6 +11,8 @@ import {
 } from 'country-flag-icons/react/3x2';
 // Logo de elTOQUE empaquetado por Vite (ruta garantizada en Electron y Android)
 import elToqueLogoUrl from '@/assets/eltoque.png';
+import zelleAsset from '@/assets/zelle.webp.asset.json';
+import clasicaAsset from '@/assets/tarjeta-clasica.png.asset.json';
 import {
   getElToqueRates,
   initElToqueWatcher,
@@ -46,121 +48,13 @@ function MlcCardIcon({ className }: { className?: string }) {
   );
 }
 
-/** Zelle: icono morado oficial con la Z y una sola raya vertical centrada que solo sobresale arriba y abajo */
+/** Imágenes oficiales proporcionadas por el desarrollador. */
 function ZelleIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className || 'w-6 h-6'} aria-label="Zelle">
-      <rect width="24" height="24" rx="5.5" fill="#7414CA" />
-      {/* Punta vertical superior que sobresale arriba */}
-      <rect x="10.9" y="3.2" width="2.2" height="5" rx="1.1" fill="#ffffff" />
-      {/* Punta vertical inferior que sobresale abajo */}
-      <rect x="10.9" y="15.8" width="2.2" height="5" rx="1.1" fill="#ffffff" />
-      {/* Letra Z central limpia */}
-      <path
-        d="M6 6.8h12v2.4l-7.4 8h7.4v2.4H6v-2.4l7.4-8H6V6.8z"
-        fill="#ffffff"
-      />
-    </svg>
-  );
+  return <img src={zelleAsset.url} alt="Zelle" className={`${className || 'w-6'} shrink-0 object-contain rounded`} />;
 }
 
-/** CLA: Tarjeta Clásica (Fincimex USD - Fondo verde azulado/teal con ondas cian dinámicas, chip dorado y logo Clásica) */
 function ClasicaIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 36 24"
-      className={className || 'w-6'}
-      style={{ aspectRatio: '3 / 2' }}
-      aria-label="Tarjeta Clásica"
-    >
-      <defs>
-        {/* Fondo degradado verde azulado oscuro / teal */}
-        <linearGradient id="claBg" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#042f2e" />
-          <stop offset="45%" stopColor="#0f514d" />
-          <stop offset="100%" stopColor="#022c2b" />
-        </linearGradient>
-
-        {/* Ondas cian brillantes de la tarjeta clásica */}
-        <linearGradient id="claCyanWave" x1="0%" y1="0%" x2="100%" y2="80%">
-          <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.95" />
-          <stop offset="50%" stopColor="#06b6d4" stopOpacity="0.75" />
-          <stop offset="100%" stopColor="#0284c7" stopOpacity="0.2" />
-        </linearGradient>
-
-        {/* Chip dorado */}
-        <linearGradient id="claGoldChip" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#fef08a" />
-          <stop offset="50%" stopColor="#eab308" />
-          <stop offset="100%" stopColor="#b45309" />
-        </linearGradient>
-      </defs>
-
-      {/* Tarjeta Base */}
-      <rect width="36" height="24" rx="3" fill="url(#claBg)" />
-
-      {/* Ondas dinámicas cian características de la Tarjeta Clásica */}
-      <path
-        d="M0,7 C12,4 20,16 36,9 L36,16 C22,23 10,13 0,16 Z"
-        fill="url(#claCyanWave)"
-      />
-      <path
-        d="M0,17 C10,13 22,22 36,13 L36,18 C24,25 12,18 0,22 Z"
-        fill="#38bdf8"
-        opacity="0.4"
-      />
-      <path
-        d="M6,0 C15,8 24,3 36,5 L36,1 C26,0 16,3 6,0 Z"
-        fill="#67e8f9"
-        opacity="0.3"
-      />
-
-      {/* Chip EMV Dorado Inteligente */}
-      <g transform="translate(4, 7.5)">
-        <rect width="6.5" height="5" rx="1" fill="url(#claGoldChip)" />
-        <rect x="0.8" y="0.8" width="4.9" height="3.4" rx="0.5" fill="none" stroke="#78350f" strokeWidth="0.3" opacity="0.6" />
-        <line x1="0.8" y1="2.5" x2="5.7" y2="2.5" stroke="#78350f" strokeWidth="0.3" opacity="0.6" />
-        <line x1="3.25" y1="0.8" x2="3.25" y2="4.2" stroke="#78350f" strokeWidth="0.3" opacity="0.6" />
-      </g>
-
-      {/* Símbolo Contactless */}
-      <g transform="translate(12, 8.5)" stroke="#67e8f9" strokeWidth="0.5" fill="none" opacity="0.8" strokeLinecap="round">
-        <path d="M0,1.5 A2,2 0 0,1 0,3.5" />
-        <path d="M1,0.8 A3.5,3.5 0 0,1 1,4.2" />
-        <path d="M2,0.1 A5,5 0 0,1 2,4.9" />
-      </g>
-
-      {/* Texto de la Marca "Clásica" en tipografía dorada/blanca estilizada */}
-      <text
-        x="24.5"
-        y="10.5"
-        textAnchor="middle"
-        fill="#fef08a"
-        fontSize="3.8"
-        fontFamily="Georgia, 'Times New Roman', serif"
-        fontStyle="italic"
-        fontWeight="bold"
-        letterSpacing="0.2"
-      >
-        Clásica
-      </text>
-
-      {/* Indicador USD */}
-      <text
-        x="24.5"
-        y="14.5"
-        textAnchor="middle"
-        fill="#ffffff"
-        opacity="0.85"
-        fontSize="2.1"
-        fontFamily="system-ui, -apple-system, sans-serif"
-        fontWeight="800"
-        letterSpacing="0.6"
-      >
-        USD
-      </text>
-    </svg>
-  );
+  return <img src={clasicaAsset.url} alt="Tarjeta Clásica" className={`${className || 'w-6'} shrink-0 object-contain rounded`} />;
 }
 
 /** Icono de respaldo genérico para divisas sin bandera */
@@ -485,7 +379,7 @@ export default function RatesCard() {
             <Search className="w-3 h-3" />
             Ver todas las monedas ({snapshot.data.length})
           </span>
-          <span className="text-[10px] opacity-70">Actualizaciones: 10:00 AM y 10:00 PM</span>
+          <span className="text-[10px] opacity-70">Consulta automática cada 5 min</span>
         </div>
       </div>
 

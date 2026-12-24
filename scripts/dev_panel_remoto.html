@@ -183,36 +183,13 @@
     </div>
   </section>
 
-  <!-- ==================== 3. TASAS EN VIVO & MANUALES ==================== -->
+  <!-- ==================== 3. TASAS EN VIVO ==================== -->
   <section id="tab-rates" class="tab-content">
-    <div class="help">
-      <b>Servidor de Tasas de Cambio en Vivo:</b> Consulta las tasas oficiales de elTOQUE y administra las divisas fijas o manuales (<b>ZELLE, Tarjeta Clásica CLA, Peso Mexicano MXN, Dólar Canadiense CAD, Real Brasileño BRL</b>). Se guardan en tu Google Apps Script y las aplicaciones cliente las descargan automáticamente.
-    </div>
-
+    <div class="help"><b>Tasas automáticas de elTOQUE v2:</b> Las monedas disponibles llegan del servidor. No se editan manualmente. Si falta una moneda, puede no tener suficientes ofertas.</div>
     <div class="card">
-      <h3>📈 Divisas Manuales y de Países (CUP)</h3>
-      <div class="grid">
-        <div><label>🟣 ZELLE (Dólar Zelle)</label><input id="mr-ZELLE" type="number" step="any" placeholder="Ej: 715"></div>
-        <div><label>💳 CLA (Tarjeta Clásica USD)</label><input id="mr-CLA" type="number" step="any" placeholder="Ej: 690"></div>
-        <div><label>🇲🇽 MXN (Peso Mexicano)</label><input id="mr-MXN" type="number" step="any" placeholder="Ej: 38"></div>
-        <div><label>🇨🇦 CAD (Dólar Canadiense)</label><input id="mr-CAD" type="number" step="any" placeholder="Ej: 510"></div>
-        <div><label>🇧🇷 BRL (Real Brasileño)</label><input id="mr-BRL" type="number" step="any" placeholder="Ej: 125"></div>
-        <div><label>🇨🇭 CHF (Franco Suizo)</label><input id="mr-CHF" type="number" step="any" placeholder="Ej: 790"></div>
-      </div>
-
-      <label style="margin-top:12px">Token de Seguridad Dev (DEV_TOKEN configurado en Apps Script)</label>
-      <div class="row">
-        <input id="mr-token" type="password" placeholder="Escribe el token o genera uno nuevo" style="flex:1;min-width:200px">
-        <button class="btn mini" onclick="toggleTokenVisibility()" id="mr-eye">👁</button>
-        <button class="btn mini btn-gold" onclick="genDevToken()">🎲 Nuevo Token</button>
-      </div>
-
-      <div class="row" style="margin-top:14px">
-        <button class="btn" onclick="loadManualRates()">⬇️ Cargar del Servidor</button>
-        <button class="btn btn-purple" onclick="saveManualRates()">☁️ Guardar Tasas en el Servidor</button>
-        <button class="btn btn-blue" onclick="checkLiveRates()">🔎 Probar Respuesta en Vivo</button>
-      </div>
-      <div id="mr-result" class="muted" style="margin-top:10px"></div>
+      <h3>📈 Consultar tasas del servidor</h3>
+      <button class="btn btn-blue" onclick="checkLiveRates()">🔎 Probar Respuesta en Vivo</button>
+      <p class="muted">Tras modificar Apps Script, publica una nueva versión de la implementación. Guardar el código no actualiza por sí solo la URL /exec.</p>
     </div>
   </section>
 
@@ -453,8 +430,7 @@ function generateCryptographicLicense(deviceId,type){
 // ===================== ALMACENAMIENTO LOCAL =====================
 var K_BIZ='gv_dev_businesses_v2', K_BLOCK='gv_dev_blocked_v2', K_LEGACY='gv_dev_legacy_v2',
     K_OFFERS='gv_dev_offers_v1', K_BRAND='gv_dev_branding_v1', K_PAY='gv_submitted_payments_v1',
-    K_REGURL='gv_dev_registry_url', K_ALLOW='gv_dev_allow_new_v1', K_TOKEN='gv_dev_manual_token',
-    K_MANUAL_RATES='gv_dev_manual_rates_v1';
+    K_REGURL='gv_dev_registry_url', K_ALLOW='gv_dev_allow_new_v1';
 
 function load(k,d){try{var r=localStorage.getItem(k);return r?JSON.parse(r):d;}catch(e){return d;}}
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){toast('⚠️ Almacenamiento lleno o no disponible','err');}}
@@ -502,8 +478,7 @@ function switchTab(id,btn){
   var target=document.getElementById(id); if(target)target.style.display='block';
   if(btn)btn.classList.add('active');
   if(id==='tab-clients')renderBusinesses();
-  if(id==='tab-rates'){loadSavedManualRatesUI();fillSavedToken();}
-  if(id==='tab-offers'){renderOffers();fillSavedToken();}
+  if(id==='tab-offers'){renderOffers();}
   if(id==='tab-status')renderStatus();
   if(id==='tab-ann')renderAnnouncementJson();
   if(id==='tab-payments')renderPayments();
@@ -846,87 +821,7 @@ function shareGeneratedKey(){
   window.open('https://wa.me/?text='+msg,'_blank');
 }
 
-// ===================== 3. TASAS EN VIVO & MANUALES =====================
-function loadSavedManualRatesUI(){
-  var rates=load(K_MANUAL_RATES,{ZELLE:715,CLA:690,MXN:38,CAD:510,BRL:125,CHF:790});
-  ['ZELLE','CLA','MXN','CAD','BRL','CHF'].forEach(function(c){
-    var el=document.getElementById('mr-'+c);
-    if(el&&rates[c]!=null)el.value=rates[c];
-  });
-}
-
-function fillSavedToken(){
-  var t=load(K_TOKEN,'');
-  var el=document.getElementById('mr-token');
-  if(el&&t)el.value=t;
-}
-
-function toggleTokenVisibility(){
-  var el=document.getElementById('mr-token');
-  if(!el)return;
-  el.type=el.type==='password'?'text':'password';
-}
-
-function genDevToken(){
-  var t='gv_dev_'+Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,10);
-  document.getElementById('mr-token').value=t;
-  save(K_TOKEN,t);
-  toast('🎲 Token nuevo generado. Cópialo y pégalo en tu Apps Script');
-}
-
-function saveManualRates(){
-  var token=document.getElementById('mr-token').value.trim();
-  if(!token){toast('Falta el Dev Token','err');return;}
-  save(K_TOKEN,token);
-
-  var rates={};
-  ['ZELLE','CLA','MXN','CAD','BRL','CHF'].forEach(function(c){
-    var el=document.getElementById('mr-'+c);
-    if(el&&el.value)rates[c]=parseFloat(el.value);
-  });
-  save(K_MANUAL_RATES,rates);
-
-  var url=getRegistryUrl();
-  var resultDiv=document.getElementById('mr-result');
-  resultDiv.textContent='Enviando tasas al servidor...';
-
-  fetch(url,{
-    method:'POST',
-    mode:'no-cors',
-    headers:{'Content-Type':'text/plain;charset=utf-8'},
-    body:JSON.stringify({action:'save_rates',token:token,rates:rates,timestamp:Date.now()})
-  }).then(function(){
-    resultDiv.textContent='✅ Tasas enviadas al servidor Apps Script (guardadas en Properties)';
-    toast('☁️ Tasas guardadas en la nube');
-  }).catch(function(err){
-    resultDiv.textContent='⚠️ Error al enviar: '+err;
-    toast('Error de conexión','err');
-  });
-}
-
-function loadManualRates(){
-  var url=getRegistryUrl()+'?action=rates&t='+Date.now();
-  var resultDiv=document.getElementById('mr-result');
-  resultDiv.textContent='Consultando servidor...';
-  fetch(url).then(function(r){return r.json();}).then(function(json){
-    resultDiv.textContent='Respuesta: '+JSON.stringify(json);
-    var source=json.manual_rates||json.manual||json.tasas||json;
-    if(source&&typeof source==='object'){
-      ['ZELLE','CLA','MXN','CAD','BRL','CHF'].forEach(function(c){
-        var val=source[c]||source[c.toLowerCase()];
-        if(val!=null){
-          var el=document.getElementById('mr-'+c);
-          if(el)el.value=val;
-        }
-      });
-      toast('✅ Tasas cargadas del servidor');
-    }
-  }).catch(function(err){
-    resultDiv.textContent='Error al consultar: '+err;
-    toast('No se pudo conectar con el servidor','err');
-  });
-}
-
+// ===================== 3. TASAS EN VIVO =====================
 function checkLiveRates(){
   var url=getRegistryUrl()+'?action=rates&t='+Date.now();
   openModal('<h3>🔎 Tasas Vivas del Servidor</h3>'+
@@ -1397,8 +1292,7 @@ function exportBackupJson(){
     offers:getOffers(),
     branding:getBrand(),
     payments:load(K_PAY,[]),
-    allowNew:getAllowNew(),
-    manualRates:load(K_MANUAL_RATES,{})
+    allowNew:getAllowNew()
   };
   var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   var a=document.createElement('a');a.href=URL.createObjectURL(blob);
@@ -1420,7 +1314,6 @@ function importBackupJson(input){
       if(data.branding)save(K_BRAND,data.branding);
       if(data.payments)save(K_PAY,data.payments);
       if(data.allowNew!=null)save(K_ALLOW,data.allowNew);
-      if(data.manualRates)save(K_MANUAL_RATES,data.manualRates);
       renderBusinesses();
       toast('✅ Base de datos restaurada');
     }catch(err){

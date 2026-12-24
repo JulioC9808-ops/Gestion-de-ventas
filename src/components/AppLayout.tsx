@@ -37,7 +37,7 @@ export default function AppLayout({ children, nav, activeKey, onNav }: AppLayout
   const isMobile = useIsMobile();
   const native = isMobileDevice();
   // En Android/celular NUNCA hay barra superior: solo lateral (izquierda o derecha).
-  const isTop = !isMobile && !native && settings.navPosition === 'top';
+  const isTop = !native && settings.navPosition === 'top';
   const onRight = settings.navPosition === 'side-right';
   const [collapsed, setCollapsed] = React.useState(isMobile);
 
@@ -71,7 +71,7 @@ export default function AppLayout({ children, nav, activeKey, onNav }: AppLayout
       <div className="h-[100dvh] max-h-[100dvh] w-full flex flex-col overflow-hidden bg-background text-foreground">
         {/* Top navbar */}
         <header className="shrink-0 bg-sidebar text-sidebar-foreground border-b border-sidebar-border">
-          <div className="flex items-center justify-between px-6 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="flex items-center gap-3">
               {settings.logoUrl ? (
                 <img src={settings.logoUrl} alt="Logo" className="w-8 h-8 rounded-lg object-cover" />
@@ -91,7 +91,7 @@ export default function AppLayout({ children, nav, activeKey, onNav }: AppLayout
               </span>
             </div>
 
-            <nav className="flex items-center gap-1 overflow-x-auto overscroll-x-contain py-1 max-w-[50vw]">
+            <nav aria-label="Navegación superior" className="order-last flex w-full min-w-0 flex-wrap items-center gap-1 py-1">
               {nav.map(item => {
                 const Icon = item.icon;
                 const active = activeKey === item.key;
@@ -99,6 +99,8 @@ export default function AppLayout({ children, nav, activeKey, onNav }: AppLayout
                   <Tooltip key={item.key}>
                     <TooltipTrigger asChild>
                       <button
+                        aria-label={item.label}
+                        aria-current={active ? 'page' : undefined}
                         onClick={() => onNav(item.key)}
                         className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200 shrink-0 ${
                           active
@@ -107,7 +109,7 @@ export default function AppLayout({ children, nav, activeKey, onNav }: AppLayout
                         }`}
                       >
                         <Icon className="w-4 h-4" />
-                        <span className="hidden lg:inline">{item.label}</span>
+                        <span>{item.label}</span>
                       </button>
                     </TooltipTrigger>
                     {item.tip && (
