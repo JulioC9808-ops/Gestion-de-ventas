@@ -1,10 +1,11 @@
 # Trabajo actual de GEVEN
-- [ ] Completar y verificar transporte Wi-Fi Direct para empleados, administradores y cierres.
-- [ ] Sustituir instalador antiguo por bienvenida con lectura de licencia, aceptación e instalación.
-- [ ] Verificar compilación, pruebas automáticas y límites de pruebas nativas.
+- [x] Implementar Wi-Fi Direct para empleados, administradores y cierres; verificar transporte con pruebas simuladas.
+- [x] Sustituir instalador antiguo por bienvenida con lectura de licencia, aceptación e instalación; compilar páginas NSIS.
+- [x] Verificar compilación web, once pruebas y arranque; informar límites de pruebas nativas.
 
 ## Pendiente de prueba fuera del entorno
-- Verificar conexión entre dos teléfonos físicos y generar APK/instalador Windows.
+- [ ] Compilar APK y comprobar conexión entre dos teléfonos físicos: requiere herramientas Android y dispositivos externos.
+- [ ] Empaquetar y probar instalación completa en Windows: requiere Windows; las páginas NSIS ya compilaron.
 
 ## Solicitud anterior, fuera del alcance actual
 - Corrección adaptable global: auditoría realizada; quedan scroll, tablas y validación de tamaños.

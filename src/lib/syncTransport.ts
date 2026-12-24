@@ -124,11 +124,11 @@ export function decodeEmployeePackage(encoded: string): EmployeeSyncPackage | nu
   }
 }
 
-export async function startEmployeeShare(data: EmployeeSyncPackage): Promise<string> {
+export async function startEmployeeShare(data: EmployeeSyncPackage, useLocalNetwork = false): Promise<string> {
   const payload = encodeEmployeePackage(data);
 
   // Android: WiFi Direct primero (sin router ni red previa); si falla, Wi-Fi local.
-  if (isAndroidNative()) {
+  if (isAndroidNative() && !useLocalNetwork) {
     const qr = await tryWiFiDirectShare(payload);
     if (qr) return qr;
     const localSync = getLocalSync();
@@ -210,9 +210,9 @@ export function decodeShiftPackage(encoded: string): ShiftReport | null {
   }
 }
 
-export async function startShiftShare(report: ShiftReport): Promise<string> {
+export async function startShiftShare(report: ShiftReport, useLocalNetwork = false): Promise<string> {
   const payload = encodeShiftPackage(report);
-  if (isAndroidNative()) {
+  if (isAndroidNative() && !useLocalNetwork) {
     const qr = await tryWiFiDirectShare(payload);
     if (qr) return qr;
   }
@@ -278,10 +278,10 @@ export function decodeAdminPackage(encoded: string): AdminSyncPackage | null {
   }
 }
 
-export async function startAdminShare(data: AdminSyncPackage): Promise<string> {
+export async function startAdminShare(data: AdminSyncPackage, useLocalNetwork = false): Promise<string> {
   const payload = encodeAdminPackage(data);
 
-  if (isAndroidNative()) {
+  if (isAndroidNative() && !useLocalNetwork) {
     const qr = await tryWiFiDirectShare(payload);
     if (qr) return qr;
     const localSync = getLocalSync();

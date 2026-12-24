@@ -44,6 +44,7 @@ export default function ShiftClose() {
   const [shareCode, setShareCode] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
   const [shareAttempt, setShareAttempt] = useState(0);
+  const [shareWithPc, setShareWithPc] = useState(false);
   const mobile = isMobileDevice();
 
   // If a pending shift exists for this user, jump straight to sync screen
@@ -249,15 +250,15 @@ export default function ShiftClose() {
     let active = true;
     setShareCode(null);
     setShareError(null);
-    startShiftShare(finalReport)
-      .then(code => { if (active) setShareCode(code); else void stopShiftShare(); })
+    stopShiftShare().then(() => active ? startShiftShare(finalReport, shareWithPc) : null)
+      .then(code => { if (active) setShareCode(code); else if (code) void stopShiftShare(); })
       .catch(err => { if (active) setShareError(err instanceof Error ? err.message : 'No se pudo iniciar la sincronización.'); });
     return () => {
       active = false;
       stopShiftShare();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, finalReport?.id, shareAttempt]);
+  }, [step, finalReport?.id, shareAttempt, shareWithPc]);
 
   const handleAckScan = (text: string) => {
     setScanAckOpen(false);
@@ -294,6 +295,11 @@ export default function ShiftClose() {
             Si el Admin usa PC, conecta ambos a la misma red Wi‑Fi.
             Cuando él te muestre su QR de confirmación, escanéalo aquí para poder cerrar sesión.
           </p>
+
+          <label className="flex items-center justify-center gap-2 text-sm">
+            <input type="checkbox" checked={shareWithPc} onChange={e => setShareWithPc(e.target.checked)} />
+            El Admin usa PC (misma red Wi-Fi)
+          </label>
 
           <div className="flex justify-center bg-white p-4 rounded-lg min-h-[280px] items-center">
             {shareCode ? (

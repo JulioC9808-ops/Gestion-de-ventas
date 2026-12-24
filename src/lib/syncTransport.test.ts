@@ -102,3 +102,9 @@ it('mantiene el servidor local de Electron sin invocar Wi-Fi Direct', async () =
   expect(native.startShare).not.toHaveBeenCalled();
   expect(decodeShiftPackage(encodeShiftPackage(report))).toEqual(report);
 });
+
+it('permite enviar desde Android a PC por la red compartida sin invocar Wi-Fi Direct', async () => {
+  window.Capacitor = { Plugins: { LocalSync: { start: vi.fn().mockResolvedValue({ url: 'http://192.168.1.2:1234/sync/test-token' }), stop: vi.fn() } } };
+  expect(await startShiftShare(report, true)).toBe('GVSHIFTSYNC:http://192.168.1.2:1234/sync/test-token');
+  expect(native.startShare).not.toHaveBeenCalled();
+});

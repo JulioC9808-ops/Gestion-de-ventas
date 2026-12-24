@@ -38,6 +38,7 @@ export default function UserManagement() {
   const [qrPayload, setQrPayload] = useState<string | null>(null);
   const [qrError, setQrError] = useState<string | null>(null);
   const [qrAttempt, setQrAttempt] = useState(0);
+  const [shareWithPc, setShareWithPc] = useState(false);
   const mobile = isMobileDevice();
 
   const visibleUsers = users.filter(u => u.role !== 'dev');
@@ -90,14 +91,14 @@ export default function UserManagement() {
       },
       license,
       backup: buildBackup({ products, stock, movements, users: targetOnly, reports, settings }),
-      });
+      }, shareWithPc);
     })
       .then(code => { if (!cancelled && code) setQrPayload(code); else if (code) void stopEmployeeShare(); })
       .catch(err => {
         if (!cancelled) setQrError(err instanceof Error ? err.message : 'No se pudo preparar el QR.');
       });
     return () => { cancelled = true; void stopEmployeeShare(); };
-  }, [qrUser, qrMode, qrAttempt, products, stock, movements, users, reports, settings, adminGrant?.expiresAt, isAdminPermanent]);
+  }, [qrUser, qrMode, qrAttempt, shareWithPc, products, stock, movements, users, reports, settings, adminGrant?.expiresAt, isAdminPermanent]);
 
   const openNew = () => {
     setEditing(null);
@@ -474,6 +475,10 @@ export default function UserManagement() {
                 <strong> Activación</strong> en su celular. Recibirá su cuenta y todos los datos.
                 Sin internet: por Wi-Fi local o WiFi Direct.
               </p>
+              {mobile && <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={shareWithPc} onChange={e => setShareWithPc(e.target.checked)} />
+                El empleado usa PC (misma red Wi-Fi)
+              </label>}
               <div className="bg-white p-3 rounded-lg min-h-[240px] min-w-[240px] flex items-center justify-center">
                 {qrPayload
                   ? <QrDisplay data={qrPayload} size={240} />

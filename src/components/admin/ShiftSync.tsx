@@ -36,6 +36,7 @@ export default function ShiftSync() {
   const [receivingAdmin, setReceivingAdmin] = useState(false);
   const [shareAdminQr, setShareAdminQr] = useState<string | null>(null);
   const [sharingAdmin, setSharingAdmin] = useState(false);
+  const [shareWithPc, setShareWithPc] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
 
   // Limpiar servidor de compartir al desmontar
@@ -100,7 +101,7 @@ export default function ShiftSync() {
         timestamp: new Date().toISOString(),
         backup: backupPayload,
       };
-      const qrData = await startAdminShare(adminPackage);
+      const qrData = await startAdminShare(adminPackage, shareWithPc);
       setShareAdminQr(qrData);
       setShareDialogOpen(true);
     } catch (err) {
@@ -203,6 +204,11 @@ export default function ShiftSync() {
               Diseñado para cuando hay dos administradores al frente del negocio. Permite transferir todo el catálogo, inventario, reportes de ventas y tasas entre terminales de forma instantánea.
             </p>
           </div>
+
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={shareWithPc} onChange={e => setShareWithPc(e.target.checked)} />
+            El otro administrador usa PC (misma red Wi-Fi)
+          </label>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Opción 1: Emitir QR */}
