@@ -60,6 +60,17 @@ contextBridge.exposeInMainWorld('desktopBridge', {
   machineId: MACHINE_ID,
   hardwareComponents: HARDWARE_COMPONENTS,
   platform: process.platform,
+  // API cerrada: no se expone acceso arbitrario a rutas ni claves.
+  ...(process.platform === 'win32' ? { licenseVault: {
+    read: (key) => ipcRenderer.sendSync('license:read', key),
+    write: (key, value) => ipcRenderer.sendSync('license:write', key, value),
+    remove: (key) => ipcRenderer.sendSync('license:remove', key),
+  } } : {}),
+  backups: {
+    read: () => ipcRenderer.invoke('backups:read'),
+    write: (content) => ipcRenderer.invoke('backups:write', content),
+  },
+  diagnostics: { record: (type, details) => ipcRenderer.invoke('crash:record', type, details) },
   // --- SYNC SERVER ---
   startSyncServer: (payload) => ipcRenderer.invoke('sync:start', payload),
   stopSyncServer: () => ipcRenderer.invoke('sync:stop'),

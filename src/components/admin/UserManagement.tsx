@@ -1,3 +1,4 @@
+import { ModernSelect } from '@/components/ui/modern-select';
 import React, { useEffect, useState, useRef } from 'react';
 import HelpTip from '@/components/HelpTip';
 import { useData } from '@/contexts/DataContext';
@@ -374,15 +375,10 @@ export default function UserManagement() {
             </div>
             <div>
               <label className="text-sm font-medium">Rol</label>
-              <select
-                value={form.role}
-                onChange={e => setForm({ ...form, role: e.target.value as 'employee' | 'admin' })}
+              <ModernSelect label="Rol" value={form.role}
+                onValueChange={role => setForm({ ...form, role: role as 'employee' | 'admin' })}
                 disabled={!!isProtectedAdmin}
-                className="w-full h-10 px-3 rounded-md border border-input bg-background text-sm disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                <option value="employee">Empleado</option>
-                <option value="admin">Administrador</option>
-              </select>
+                options={[{ value: 'employee', label: 'Empleado' }, { value: 'admin', label: 'Administrador' }]} />
               {isProtectedAdmin && (
                 <p className="text-xs text-warning mt-1">
                   🔒 Este es el administrador principal — su rol no se puede cambiar (protección contra bloqueo).
@@ -440,25 +436,13 @@ export default function UserManagement() {
             <div className="flex flex-col items-center gap-3 py-2">
               <div className="w-full space-y-1">
                 <label className="text-sm font-medium">Licencia que recibirá {qrUser.name}:</label>
-                <select
-                  value={qrMode}
-                  onChange={e => setQrMode(e.target.value as 'h24' | 'admin' | 'permanent')}
-                  className="w-full h-10 px-3 rounded-md border border-input bg-background text-sm"
-                >
-                  <option value="h24">Solo 24 horas</option>
-                  <option value="admin" disabled={!adminGrant}>
-                    {adminGrant
-                      ? adminGrant.expiresAt === null
-                        ? 'Igual que la mía (permanente)'
-                        : `Igual que la mía (${adminDays} día${adminDays === 1 ? '' : 's'} restantes)`
-                      : 'Igual que la mía (sin licencia activa)'}
-                  </option>
-                  <option value="permanent" disabled={!isAdminPermanent}>
-                    {isAdminPermanent
-                      ? 'Permanente'
-                      : 'Permanente (Bloqueado: tu cuenta tiene licencia mensual)'}
-                  </option>
-                </select>
+                <ModernSelect label="Licencia que recibirá" value={qrMode}
+                  onValueChange={mode => setQrMode(mode as 'h24' | 'admin' | 'permanent')}
+                  options={[
+                    { value: 'h24', label: 'Solo 24 horas' },
+                    { value: 'admin', disabled: !adminGrant, label: adminGrant ? adminGrant.expiresAt === null ? 'Igual que la mía (permanente)' : `Igual que la mía (${adminDays} día${adminDays === 1 ? '' : 's'} restantes)` : 'Igual que la mía (sin licencia activa)' },
+                    { value: 'permanent', disabled: !isAdminPermanent, label: isAdminPermanent ? 'Permanente' : 'Permanente (Bloqueado: tu cuenta tiene licencia mensual)' },
+                  ]} />
                 {!isAdminPermanent && qrMode === 'permanent' && (
                   <p className="text-xs text-destructive">
                     Como tu cuenta de administrador tiene licencia mensual, solo puedes transferir licencias de 24h o mensuales.

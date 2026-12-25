@@ -1,3 +1,4 @@
+import { ModernSelect } from '@/components/ui/modern-select';
 import React, { useState, useMemo, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -674,18 +675,9 @@ export default function CreateReceiptModal({ open, onClose }: Props) {
 
             {/* Selector de catálogo */}
             <div className="flex gap-2">
-              <select
-                value={selectedProductId}
-                onChange={e => setSelectedProductId(e.target.value)}
-                className="flex-1 h-9 rounded-lg border border-border bg-background px-3 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-primary"
-              >
-                <option value="">-- Seleccionar producto del menú / inventario --</option>
-                {products.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} (${p.price.toLocaleString()} CUP)
-                  </option>
-                ))}
-              </select>
+              <ModernSelect label="Producto del menú / inventario" value={selectedProductId}
+                onValueChange={setSelectedProductId} placeholder="Seleccionar producto del menú / inventario"
+                className="flex-1" options={products.map(p => ({ value: p.id, label: `${p.name} ($${p.price.toLocaleString()} CUP)` }))} />
               <Button
                 type="button"
                 size="sm"

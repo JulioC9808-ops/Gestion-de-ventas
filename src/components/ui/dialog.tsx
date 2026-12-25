@@ -41,11 +41,13 @@ const DialogContent = React.forwardRef<
       )}
       {...props}
     >
+      <div className="sticky top-0 z-20 h-0 pointer-events-none">
+        <DialogPrimitive.Close aria-label="Cerrar ventana" className="pointer-events-auto absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background text-foreground ring-offset-background transition-colors hover:bg-accent focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
+          <X className="h-5 w-5" />
+          <span className="sr-only">Cerrar</span>
+        </DialogPrimitive.Close>
+      </div>
       {children}
-      <DialogPrimitive.Close aria-label="Cerrar ventana" className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-sm opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-accent data-[state=open]:text-muted-foreground hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
-        <X className="h-4 w-4" />
-        <span className="sr-only">Cerrar</span>
-      </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPortal>
 ));

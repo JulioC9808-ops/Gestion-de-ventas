@@ -1,9 +1,10 @@
 # Trabajo actual de GEVEN
-- [x] Usar imagen Zelle y tarjeta Clásica editada.
-- [x] Corregir lectura v2, actualización y fechas de tasas; retirar tasas manuales del panel HTML.
-- [x] Corregir navegación superior PC y mantener dos opciones laterales en Android.
-- [x] Ejecutar pruebas y comprobaciones visuales: 21 pruebas; PC a 1280/631 px y Android emulado a 390 px; HTML sin edición manual.
+- [ ] X siempre visible en diálogos y cinco selectores modernos.
+- [ ] Captura de errores con «Copiar Error», contacto y registro por fecha/hora; eliminar inspección Windows.
+- [ ] Rotación física de dos backups en GEVEN/Backups sin credenciales, sesiones ni licencias.
+- [ ] Cifrar almacenamiento local de licencias Windows y migrar datos existentes.
+- [ ] Ejecutar pruebas automáticas y comprobar interfaz en navegador.
 
 ## Pendiente externo
-- [ ] Verificar/desplegar la versión nueva de Apps Script: la URL publicada no devuelve el formato del archivo adjunto.
+- [ ] Verificar/desplegar la versión nueva de Apps Script.
 - [ ] Probar APK entre teléfonos físicos e instalador en Windows.

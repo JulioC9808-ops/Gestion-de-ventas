@@ -1,3 +1,4 @@
+import { ModernSelect } from '@/components/ui/modern-select';
 import React, { useState, useRef } from 'react';
 import HelpTip from '@/components/HelpTip';
 import { useData } from '@/contexts/DataContext';
@@ -425,16 +426,10 @@ export default function ProductManagement() {
 
             <div>
               <label className="text-sm font-medium">Categoría</label>
-              <select
+              <ModernSelect label="Categoría" placeholder="— Selecciona una categoría —"
                 value={CATEGORY_OPTIONS.some(c => c.value === form.category) ? form.category : ''}
-                onChange={e => setForm({ ...form, category: e.target.value })}
-                className="w-full h-10 px-3 rounded-md border border-input bg-background text-sm mb-2"
-              >
-                <option value="">— Selecciona una categoría —</option>
-                {CATEGORY_OPTIONS.map(c => (
-                  <option key={c.value} value={c.value}>{c.emoji} {c.value}</option>
-                ))}
-              </select>
+                onValueChange={category => setForm({ ...form, category })}
+                className="mb-2" options={CATEGORY_OPTIONS.map(c => ({ value: c.value, label: `${c.emoji} ${c.value}` }))} />
               <Input
                 placeholder="O escribe una categoría personalizada"
                 value={form.category}
@@ -451,14 +446,10 @@ export default function ProductManagement() {
 
             <div>
               <label className="text-sm font-medium">Unidad</label>
-              <select
+              <ModernSelect label="Unidad" placeholder="— Selecciona una unidad —"
                 value={UNIT_OPTIONS.includes(form.unit) ? form.unit : ''}
-                onChange={e => setForm({ ...form, unit: e.target.value })}
-                className="w-full h-10 px-3 rounded-md border border-input bg-background text-sm mb-2"
-              >
-                <option value="">— Selecciona una unidad —</option>
-                {UNIT_OPTIONS.map(u => <option key={u} value={u}>{u}</option>)}
-              </select>
+                onValueChange={unit => setForm({ ...form, unit })}
+                className="mb-2" options={UNIT_OPTIONS.map(unit => ({ value: unit, label: unit }))} />
               <Input
                 placeholder="O escribe una unidad personalizada"
                 value={form.unit}

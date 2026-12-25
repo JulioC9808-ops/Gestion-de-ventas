@@ -7,6 +7,16 @@ declare const __ANDROID_APP_VERSION__: string;
 interface Window {
   desktopBridge?: {
     isElectron?: boolean;
+    licenseVault?: {
+      read: (key: string) => { ok: boolean; value?: string | null };
+      write: (key: string, value: string) => { ok: boolean };
+      remove: (key: string) => { ok: boolean };
+    };
+    backups?: {
+      read: () => Promise<{ latest: string | null; old: string | null; directory: string }>;
+      write: (content: string) => Promise<{ latest: string | null; old: string | null; directory: string }>;
+    };
+    diagnostics?: { record: (type: string, details: string) => Promise<void> };
     windowControls?: {
       isMaximized: () => Promise<boolean>;
       onMaximizeChange: (cb: (isMax: boolean) => void) => () => void;
