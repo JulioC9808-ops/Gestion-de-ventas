@@ -4,7 +4,9 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { HardDriveDownload, Upload, Download, FileCheck, RefreshCw, Shield, FolderSearch, History, Clock } from 'lucide-react';
 import { toast } from 'sonner';
-import { exportBackupFile, exportOldBackupFile, parseBackupFile, getAutoBackupInfo, type FullBackupData } from '@/lib/backupUtils';
+import { exportBackupFile, exportOldBackupFile, parseBackupFile, getAutoBackupInfo, refreshStoredBackupInfo, type FullBackupData } from '@/lib/backupUtils';
+import { restoreBackupUsers } from '@/lib/backupUsers';
+import { hasNativeBackupStorage } from '@/lib/backupStorage';
 
 export default function CompactBackupControl() {
   const { products, stock, movements, users, reports, settings, applyBackup } = useData();
@@ -16,10 +18,15 @@ export default function CompactBackupControl() {
   const [restoreOldDialogOpen, setRestoreOldDialogOpen] = useState(false);
   const [pathsDialogOpen, setPathsDialogOpen] = useState(false);
   const [autoInfo, setAutoInfo] = useState(() => getAutoBackupInfo());
+  const [backupDirectory, setBackupDirectory] = useState('GEVEN/Backups');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const refreshInfo = () => {
-    setAutoInfo(getAutoBackupInfo());
+  const refreshInfo = async () => {
+    try {
+      const info = await refreshStoredBackupInfo();
+      setAutoInfo(info);
+      setBackupDirectory(info.directory);
+    } catch { toast.error('No se pudo leer la carpeta de copias de seguridad.'); }
   };
 
   useEffect(() => {
@@ -38,8 +45,9 @@ export default function CompactBackupControl() {
         settings,
       });
       if (success) {
+        await refreshInfo();
         toast.success('¡Copia de seguridad guardada con éxito!', {
-          description: 'Se ha generado el archivo de respaldo con todos tus datos.',
+          description: 'La copia reciente y la anterior se mantienen sin contraseñas, sesiones ni licencias.',
         });
       }
     } catch {
@@ -79,7 +87,7 @@ export default function CompactBackupControl() {
         products: previewData.products,
         stock: previewData.stock,
         movements: previewData.movements,
-        users: previewData.users,
+        users: restoreBackupUsers(previewData.users, users),
         reports: previewData.reports,
         settings: previewData.settings,
         ratesSnapshot: previewData.ratesSnapshot,
@@ -108,7 +116,7 @@ export default function CompactBackupControl() {
         products: autoInfo.oldData.products,
         stock: autoInfo.oldData.stock,
         movements: autoInfo.oldData.movements,
-        users: autoInfo.oldData.users,
+        users: restoreBackupUsers(autoInfo.oldData.users, users),
         reports: autoInfo.oldData.reports,
         settings: autoInfo.oldData.settings,
         ratesSnapshot: autoInfo.oldData.ratesSnapshot,
@@ -147,6 +155,7 @@ export default function CompactBackupControl() {
           <FolderSearch className="w-4 h-4" />
         </button>
       </div>
+      <p className="text-xs text-muted-foreground break-words">Carpeta: {backupDirectory}. Solo backup.gvbak y backup.old.gvbak. No incluyen contraseñas, sesiones ni licencias.</p>
 
       {/* Indicador de estado de backup automático de la madrugada */}
       <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-muted/40 border border-border/60 text-[11px]">
@@ -164,7 +173,7 @@ export default function CompactBackupControl() {
 
         {autoInfo.hasOld && (
           <div className="flex items-center gap-1">
-            <Button
+            {!hasNativeBackupStorage() && <Button
               type="button"
               variant="ghost"
               size="sm"
@@ -178,7 +187,7 @@ export default function CompactBackupControl() {
             >
               <Download className="w-3 h-3 mr-1" />
               Descargar .old
-            </Button>
+            </Button>}
             <Button
               type="button"
               variant="ghost"
@@ -211,7 +220,7 @@ export default function CompactBackupControl() {
           className="text-xs h-8 font-medium shadow-2xs flex-1 min-w-[140px]"
         >
           <Download className={`w-3.5 h-3.5 mr-1.5 text-primary ${exporting ? 'animate-bounce' : ''}`} />
-          {exporting ? 'Generando...' : 'Descargar Copia'}
+          {exporting ? 'Generando...' : hasNativeBackupStorage() ? 'Guardar Copia' : 'Descargar Copia'}
         </Button>
 
         <Button
@@ -247,6 +256,7 @@ export default function CompactBackupControl() {
                   <Shield className="w-3.5 h-3.5 inline mr-1 text-emerald-500" />
                   <strong>Información:</strong> Se cargarán todos los datos contenidos en la copia. La licencia de este terminal permanecerá intacta.
                 </p>
+                <p>Los usuarios se conservan sin contraseñas. En este dispositivo se mantienen sus credenciales existentes; para usuarios nuevos debes establecerlas en Usuarios.</p>
               </div>
             </DialogDescription>
           </DialogHeader>
@@ -316,17 +326,17 @@ export default function CompactBackupControl() {
                   <div className="p-2.5 rounded-lg bg-muted/60 border border-border text-[11px]">
                     <p className="font-bold text-foreground">📱 Teléfonos Android (APK):</p>
                     <p className="font-mono text-[10px] text-primary break-all mt-0.5">
-                      /data/data/com.gestion.ventas/app_webview/Default/Local Storage/leveldb/
+                      /data/data/com.gestion.ventas/files/GEVEN/Backups/
                     </p>
                     <p className="text-[10px] text-muted-foreground mt-1">
-                      (O mediante comando ADB backup: <code className="text-foreground">adb backup -f backup.ab -noapk com.gestion.ventas</code>)
+                      Carpeta privada de GEVEN. Las copias se consultan desde esta sección de la aplicación.
                     </p>
                   </div>
 
                   <div className="p-2.5 rounded-lg bg-muted/60 border border-border text-[11px]">
                     <p className="font-bold text-foreground">💻 Windows PC (Desktop / Electron):</p>
                     <p className="font-mono text-[10px] text-primary break-all mt-0.5">
-                      %APPDATA%\gestion-ventas\Local Storage\leveldb\
+                      {backupDirectory}
                     </p>
                     <p className="text-[10px] text-muted-foreground mt-1">
                       (Pegar en el Explorador de Windows: <code className="text-foreground">Win + R → %appdata%</code>)
@@ -336,7 +346,7 @@ export default function CompactBackupControl() {
                   <div className="p-2.5 rounded-lg bg-muted/60 border border-border text-[11px]">
                     <p className="font-bold text-foreground">🌐 Navegador Web:</p>
                     <p className="text-[10px] text-muted-foreground mt-0.5">
-                      Presionar <code className="text-foreground">F12 → Pestaña Application / Almacenamiento → Local Storage</code>.
+                      Usa «Descargar Copia» y «Restaurar Copia». La versión web no puede administrar automáticamente archivos descargados en tu carpeta del sistema.
                     </p>
                   </div>
                 </div>

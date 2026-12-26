@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('desktopBridge', {
   backups: {
     read: () => ipcRenderer.invoke('backups:read'),
     write: (content) => ipcRenderer.invoke('backups:write', content),
+    replace: (snapshot) => ipcRenderer.invoke('backups:replace', snapshot),
   },
   diagnostics: { record: (type, details) => ipcRenderer.invoke('crash:record', type, details) },
   // --- SYNC SERVER ---

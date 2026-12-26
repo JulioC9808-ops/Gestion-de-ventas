@@ -43,7 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Comparación EXACTA: las mayúsculas y minúsculas importan.
     const u = username.trim();
     const p = password;
-    const user = users.find(x => x.username === u && x.password === p);
+    const user = users.find(x => x.username === u && !!x.password && x.password === p);
     if (!user) return { ok: false, reason: 'invalid' };
 
     // En dispositivos activados con licencia de SOLO EMPLEADO no se permite

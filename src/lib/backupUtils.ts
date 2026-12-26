@@ -2,6 +2,8 @@ import type { Product, StockItem, StockMovement, User, ShiftReport, AppSettings 
 import { isMobileDevice } from '@/lib/platform';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { loadCachedRates, applyIncomingRatesSnapshot, type ElToqueSnapshot } from '@/lib/elToque';
+import { stripLoginInformation, type BackupUser } from '@/lib/backupUsers';
+import { readStoredBackups, writeStoredBackup, hasNativeBackupStorage, replaceStoredBackups } from '@/lib/backupStorage';
 
 export interface FullBackupData {
   version: string;
@@ -10,7 +12,7 @@ export interface FullBackupData {
   products: Product[];
   stock: StockItem[];
   movements: StockMovement[];
-  users: User[];
+  users: BackupUser[];
   reports: ShiftReport[];
   settings: AppSettings;
   ratesSnapshot?: ElToqueSnapshot | null;
@@ -168,7 +170,7 @@ export function buildCleanBackupPayload(data: {
     products: data.products || [],
     stock: data.stock || [],
     movements: data.movements || [],
-    users: data.users || [],
+    users: stripLoginInformation(data.users || []),
     reports: data.reports || [],
     settings: sanitizeSettingsForBackup(data.settings),
     ratesSnapshot: loadCachedRates(),
@@ -189,13 +191,18 @@ export async function exportBackupFile(data: {
 }): Promise<boolean> {
   const d = new Date();
   const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}`;
-  const filename = `backup_gestion_ventas_${dateStr}.gvbak`;
+  const filename = 'backup.gvbak';
 
   const backupPayload = buildCleanBackupPayload(data);
   const plainJson = JSON.stringify(backupPayload);
   const checksum = calculateChecksum(plainJson);
   const obfuscated = obfuscateData(plainJson);
   const finalFileContent = `${BACKUP_MAGIC_HEADER}::${checksum}::${obfuscated}`;
+
+  await initializeBackupStorage();
+  const stored = await writeStoredBackup(finalFileContent);
+  updateBackupCache(stored);
+  if (hasNativeBackupStorage()) return true;
 
   const blob = new Blob([finalFileContent], { type: 'application/octet-stream' });
 
@@ -236,9 +243,7 @@ export async function exportBackupFile(data: {
 export function exportOldBackupFile(): boolean {
   const oldRaw = localStorage.getItem(STORAGE_AUTO_BACKUP_OLD);
   if (!oldRaw) return false;
-  const d = new Date();
-  const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const filename = `backup_gestion_ventas_${dateStr}.old.gvbak`;
+  const filename = 'backup.old.gvbak';
   const blob = new Blob([oldRaw], { type: 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -319,7 +324,7 @@ export function parseBackupString(text: string): FullBackupData {
     products: Array.isArray(p.products) ? p.products : [],
     stock: Array.isArray(p.stock) ? p.stock : [],
     movements: Array.isArray(p.movements) ? p.movements : [],
-    users: Array.isArray(p.users) ? p.users : [],
+    users: Array.isArray(p.users) ? stripLoginInformation(p.users as User[]) : [],
     reports: Array.isArray(p.reports) ? p.reports : [],
     settings: p.settings && typeof p.settings === 'object' ? sanitizeSettingsForBackup(p.settings as AppSettings) : ({} as AppSettings),
     ratesSnapshot: p.ratesSnapshot,
@@ -352,18 +357,9 @@ export async function executeSilentAutoBackup(data: {
     const obfuscated = obfuscateData(plainJson);
     const finalFileContent = `${BACKUP_MAGIC_HEADER}::${checksum}::${obfuscated}`;
 
-    // 1. Rotación: El actual pasa a ser el penúltimo (Backup.old)
-    const currentLatest = localStorage.getItem(STORAGE_AUTO_BACKUP_LATEST);
-    if (currentLatest) {
-      localStorage.setItem(STORAGE_AUTO_BACKUP_OLD, currentLatest);
-    }
-
-    // 2. Guardar el nuevo como más reciente
-    localStorage.setItem(STORAGE_AUTO_BACKUP_LATEST, finalFileContent);
-    const nowIso = new Date().toISOString();
-    const todayKey = nowIso.slice(0, 10);
-    localStorage.setItem(STORAGE_AUTO_BACKUP_LAST_DATE, nowIso);
-    localStorage.setItem(STORAGE_AUTO_BACKUP_LAST_DAY, todayKey);
+    await initializeBackupStorage();
+    const stored = await writeStoredBackup(finalFileContent);
+    updateBackupCache(stored);
 
     // 3. Notificación del sistema en la barra de notificaciones
     await sendSystemNotification(
@@ -421,6 +417,49 @@ export function getAutoBackupInfo(): {
     latestData,
     oldData,
   };
+}
+
+function updateBackupCache(stored: { latest: string | null; old: string | null }) {
+  // Copias físicas son la fuente de verdad; la caché sirve solo al indicador de la interfaz.
+  try {
+    for (const [key, value] of [[STORAGE_AUTO_BACKUP_LATEST, stored.latest], [STORAGE_AUTO_BACKUP_OLD, stored.old]]) {
+      if (value) localStorage.setItem(key, value); else localStorage.removeItem(key);
+    }
+    const date = stored.latest ? parseBackupString(stored.latest).exportedAt : null;
+    if (date) {
+      localStorage.setItem(STORAGE_AUTO_BACKUP_LAST_DATE, date);
+      localStorage.setItem(STORAGE_AUTO_BACKUP_LAST_DAY, date.slice(0, 10));
+    }
+  } catch { /* Una copia física válida no falla por falta de espacio de caché. */ }
+}
+
+let initialization: Promise<void> | null = null;
+function initializeBackupStorage() {
+  initialization ??= (async () => {
+    const stored = await readStoredBackups();
+    // Conservar copias internas antiguas al pasar a archivos físicos.
+    const latest = stored.latest || localStorage.getItem(STORAGE_AUTO_BACKUP_LATEST);
+    const old = stored.old || localStorage.getItem(STORAGE_AUTO_BACKUP_OLD);
+    function clean(raw: string | null) {
+      if (!raw) return null;
+      const data = parseBackupString(raw); // lista permitida: omite credenciales y licencias antiguas
+      const json = JSON.stringify(data);
+      return `${BACKUP_MAGIC_HEADER}::${calculateChecksum(json)}::${obfuscateData(json)}`;
+    }
+    const snapshot = { latest: clean(latest), old: clean(old) };
+    if (snapshot.latest !== stored.latest || snapshot.old !== stored.old) {
+      const migrated = await replaceStoredBackups(snapshot);
+      updateBackupCache(migrated);
+    }
+  })().catch(error => { initialization = null; throw error; });
+  return initialization;
+}
+
+export async function refreshStoredBackupInfo() {
+  await initializeBackupStorage();
+  const stored = await readStoredBackups();
+  updateBackupCache(stored);
+  return { ...getAutoBackupInfo(), directory: stored.directory };
 }
 
 /**

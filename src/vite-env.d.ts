@@ -15,6 +15,7 @@ interface Window {
     backups?: {
       read: () => Promise<{ latest: string | null; old: string | null; directory: string }>;
       write: (content: string) => Promise<{ latest: string | null; old: string | null; directory: string }>;
+      replace: (snapshot: { latest: string | null; old: string | null }) => Promise<{ latest: string | null; old: string | null; directory: string }>;
     };
     diagnostics?: { record: (type: string, details: string) => Promise<void> };
     windowControls?: {

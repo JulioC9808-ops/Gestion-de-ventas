@@ -1,3 +1,4 @@
+import { protectedStorage } from '@/lib/protectedStorage';
 import React, { useEffect, useState } from 'react';
 import { Shield, Key, MessageCircle, Clock, Infinity as InfinityIcon, QrCode, ScanLine, Eye, EyeOff, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -101,11 +102,11 @@ function normalize(state: unknown): LicenseState {
 
 export function readLicense(): LicenseState {
   try {
-    const raw = localStorage.getItem(LICENSE_KEY);
+    const raw = protectedStorage.getItem(LICENSE_KEY);
     if (raw) return normalize(JSON.parse(raw));
-    if (localStorage.getItem('license_key') === LIFETIME_LICENSE) {
+    if (protectedStorage.getItem('license_key') === LIFETIME_LICENSE) {
       const state: LicenseState = { type: 'lifetime', method: 'LEGACY', plan: 'PERM' };
-      localStorage.setItem(LICENSE_KEY, JSON.stringify(state));
+      protectedStorage.setItem(LICENSE_KEY, JSON.stringify(state));
       return state;
     }
   } catch {
@@ -116,7 +117,7 @@ export function readLicense(): LicenseState {
 
 export function persistLicense(state: LicenseState): LicenseState {
   const withSeen: LicenseState = state.type === 'none' ? state : { ...state, lastSeenAt: Date.now() };
-  localStorage.setItem(LICENSE_KEY, JSON.stringify(withSeen));
+  protectedStorage.setItem(LICENSE_KEY, JSON.stringify(withSeen));
   return withSeen;
 }
 
@@ -220,7 +221,7 @@ export default function LicenseGate({ children }: LicenseGateProps) {
     if (device === 'pending') return;
     if (license.type === 'none') return;
     if (isBlocked) {
-      localStorage.removeItem(LICENSE_KEY);
+      protectedStorage.removeItem(LICENSE_KEY);
       setLicense({ type: 'none' });
       return;
     }
@@ -231,7 +232,7 @@ export default function LicenseGate({ children }: LicenseGateProps) {
       setLicense(next);
       return;
     }
-    localStorage.removeItem(LICENSE_KEY);
+    protectedStorage.removeItem(LICENSE_KEY);
     setLicense({ type: 'none' });
     toast.error('La licencia no corresponde a este equipo. Actívala de nuevo.');
   }, [device, license, isBlocked]);
@@ -737,8 +738,8 @@ export function getLicenseInfo() {
 export function activateLifetimeLicense(): boolean {
   try {
     const state: LicenseState = { type: 'lifetime', method: 'GVLIC', plan: 'PERM', lastSeenAt: Date.now() };
-    localStorage.setItem(LICENSE_KEY, JSON.stringify(state));
-    localStorage.setItem('license_key', LIFETIME_LICENSE);
+    protectedStorage.setItem(LICENSE_KEY, JSON.stringify(state));
+    protectedStorage.setItem('license_key', LIFETIME_LICENSE);
     return true;
   } catch {
     return false;
@@ -757,7 +758,7 @@ export function activateTimedLicenseDays(days = 37): boolean {
       expiresAt: now + days * 24 * 60 * 60 * 1000,
       lastSeenAt: now,
     };
-    localStorage.setItem(LICENSE_KEY, JSON.stringify(state));
+    protectedStorage.setItem(LICENSE_KEY, JSON.stringify(state));
     return true;
   } catch {
     return false;

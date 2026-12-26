@@ -1,3 +1,4 @@
+import { protectedStorage } from '@/lib/protectedStorage';
 // Licencia de dispositivos vinculados por QR del admin (solo modo EMPLEADO).
 // v3: duración configurable (24 h por defecto, o la licencia del admin, o permanente),
 // expiresAt explícito, anti-reloj-retrocedido y re-escaneo que nunca acorta.
@@ -20,10 +21,10 @@ export interface LinkedLicense {
 /** Anti-trampa: si el reloj retrocedió respecto a la última apertura, usamos la última fecha vista. */
 function nowClamped(): number {
   try {
-    const last = Number(localStorage.getItem(CLOCK_KEY) || 0);
+    const last = Number(protectedStorage.getItem(CLOCK_KEY) || 0);
     const now = Date.now();
     const safe = last > 0 && now < last ? last : now;
-    localStorage.setItem(CLOCK_KEY, String(safe));
+    protectedStorage.setItem(CLOCK_KEY, String(safe));
     return safe;
   } catch {
     return Date.now();
@@ -32,7 +33,7 @@ function nowClamped(): number {
 
 export function readLinkedLicense(): LinkedLicense | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = protectedStorage.getItem(KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (typeof parsed?.activatedAt !== 'number' || typeof parsed?.username !== 'string') return null;
@@ -60,7 +61,7 @@ export function saveLinkedLicense(username: string, expiresAt: number | null): L
     activatedAt: prev && prev.username === username ? prev.activatedAt : now,
     expiresAt: finalExpiry,
   };
-  localStorage.setItem(KEY, JSON.stringify(lic));
+  protectedStorage.setItem(KEY, JSON.stringify(lic));
   return lic;
 }
 
@@ -76,8 +77,8 @@ export function employeeHoursRemaining(lic: LinkedLicense | null = readLinkedLic
 }
 
 export function clearEmployeeLicense() {
-  localStorage.removeItem(KEY);
-  localStorage.removeItem(CLOCK_KEY);
+  protectedStorage.removeItem(KEY);
+  protectedStorage.removeItem(CLOCK_KEY);
 }
 
 export function isEmployeeLicenseActive(lic: LinkedLicense | null = readLinkedLicense()): boolean {

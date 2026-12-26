@@ -37,6 +37,16 @@ function createBackupStore(directory) {
         directory,
       };
     },
+    replace(snapshot) {
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+      for (const [file, content] of [[latest, snapshot.latest], [old, snapshot.old]]) {
+        if (content === null) continue;
+        if (typeof content !== 'string' || !content.startsWith('GV_SECURE_BACKUP_V2::')) throw new Error('Copia inválida');
+        fs.writeFileSync(`${file}.pending`, content, { mode: 0o600 });
+        fs.renameSync(`${file}.pending`, file);
+      }
+      return this.read();
+    },
     write(content) {
       if (typeof content !== 'string' || !content.startsWith('GV_SECURE_BACKUP_V2::')) throw new Error('Copia inválida');
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 });

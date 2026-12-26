@@ -104,10 +104,20 @@ public class MainActivity extends BridgeActivity {
             try {
                 StringWriter sw = new StringWriter();
                 throwable.printStackTrace(new PrintWriter(sw));
+                java.util.Date now = new java.util.Date();
+                String date = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(now);
+                String time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.ROOT).format(now);
+                String report = "GEVEN\nFecha y hora: " + time + "\nTipo: " + throwable.getClass().getSimpleName()
+                        + "\n" + sw.toString().replaceAll("GVLIC-V1-[A-Za-z0-9-]+", "[LICENCIA OCULTA]")
+                        + "\nReporte este error al +53 51616816 o en la página web del programa.\n";
+                File logDir = new File(getFilesDir(), "GEVEN/Logs");
+                logDir.mkdirs();
+                try (FileWriter writer = new FileWriter(new File(logDir, "crash-" + date + ".log"), true)) {
+                    writer.write(report + "\n----------------------------------------\n");
+                }
                 File logFile = new File(getFilesDir(), CRASH_FILE);
-                try (FileWriter writer = new FileWriter(logFile, true)) {
-                    writer.write("\n==== CRASH " + new java.util.Date() + " ====\n");
-                    writer.write(sw.toString());
+                try (FileWriter writer = new FileWriter(logFile, false)) {
+                    writer.write(report);
                 }
             } catch (Exception ignored) {
             }
@@ -132,7 +142,7 @@ public class MainActivity extends BridgeActivity {
                     .setTitle("La app se cerró inesperadamente")
                     .setMessage(log)
                     .setPositiveButton("Cerrar", null)
-                    .setNeutralButton("Copiar", (d, w) -> {
+                    .setNeutralButton("Copiar Error", (d, w) -> {
                         android.content.ClipboardManager cm = (android.content.ClipboardManager)
                                 getSystemService(Context.CLIPBOARD_SERVICE);
                         cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", log));

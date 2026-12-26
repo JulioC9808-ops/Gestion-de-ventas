@@ -1,11 +1,12 @@
 const { autoUpdater } = require('electron-updater');
-const { app, BrowserWindow, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, safeStorage, dialog, clipboard } = require('electron');
 const path = require('path');
 const http = require('http');
 const os = require('os');
 const crypto = require('crypto');
 
 const fs = require('fs');
+const { createLicenseVault, createBackupStore, crashReport, scrubError } = require('./local-protection.cjs');
 
 let mainWindow = null;
 let syncServer = null;
@@ -18,7 +19,7 @@ const logFile = path.join(logDir, 'app-runtime.log');
 
 function logDiagnostic(level, message, details = '') {
   const timestamp = new Date().toISOString();
-  const line = `[${timestamp}] [${level}] ${message} ${details ? JSON.stringify(details) : ''}\n`;
+  const line = `[${timestamp}] [${level}] ${scrubError(message)} ${details ? scrubError(JSON.stringify(details)) : ''}\n`;
   try {
     if (!fs.existsSync(logDir)) {
       fs.mkdirSync(logDir, { recursive: true });
@@ -28,20 +29,63 @@ function logDiagnostic(level, message, details = '') {
     // Silencioso
   }
   if (level === 'ERROR' || level === 'FATAL') {
-    console.error(`[${level}]`, message, details);
+    console.error(`[${level}]`, scrubError(message), scrubError(JSON.stringify(details)));
   } else {
-    console.log(`[${level}]`, message, details);
+    console.log(`[${level}]`, scrubError(message), scrubError(JSON.stringify(details)));
   }
 }
 
 // Capturar excepciones globales del proceso principal
 process.on('uncaughtException', (err) => {
-  logDiagnostic('FATAL', 'UncaughtException en proceso principal:', err?.stack || err?.message || String(err));
+  reportNativeCrash('Excepción del proceso principal', err?.stack || err?.message || String(err));
 });
 
 process.on('unhandledRejection', (reason) => {
-  logDiagnostic('ERROR', 'UnhandledRejection en proceso principal:', reason?.stack || reason?.message || String(reason));
+  reportNativeCrash('Promesa no controlada', reason?.stack || reason?.message || String(reason));
 });
+
+const backupStore = createBackupStore(path.join(app.getPath('userData'), 'GEVEN', 'Backups'));
+const licenseVault = createLicenseVault(path.join(app.getPath('userData'), 'GEVEN', 'Protected'), safeStorage);
+let crashDialogOpen = false;
+function recordCrash(type, details) {
+  const now = new Date();
+  const report = crashReport(type, details, app.getVersion(), now);
+  const day = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  try {
+    fs.mkdirSync(logDir, { recursive: true });
+    fs.appendFileSync(path.join(logDir, `crash-${day}.log`), `${report}\n${'-'.repeat(50)}\n`, { mode: 0o600 });
+  } catch { /* El aviso sigue funcionando aunque el disco no admita escrituras. */ }
+  return report;
+}
+function reportNativeCrash(type, details) {
+  const report = recordCrash(type, details);
+  if (!app.isReady()) { app.once('ready', () => showCrashDialog(report)); return; }
+  showCrashDialog(report);
+}
+async function showCrashDialog(report) {
+  if (crashDialogOpen) return;
+  crashDialogOpen = true;
+  try {
+    const result = await dialog.showMessageBox({ type: 'error', title: 'Error en GEVEN', message: 'Se produjo un error en GEVEN', detail: report, buttons: ['Copiar Error', 'Cerrar'], defaultId: 0, cancelId: 1, noLink: true });
+    if (result.response === 0) clipboard.writeText(report);
+  } finally { crashDialogOpen = false; }
+}
+function trustedSender(event) {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) throw new Error('Acceso no permitido');
+  const url = new URL(event.senderFrame.url);
+  if (url.protocol !== 'file:' || path.resolve(decodeURIComponent(url.pathname).replace(/^\/(?:([A-Za-z]):)/, '$1:')) !== path.resolve(loadedIndexHtml)) throw new Error('Origen no permitido');
+}
+let loadedIndexHtml = '';
+for (const operation of ['read', 'write', 'remove']) {
+  ipcMain.on(`license:${operation}`, (event, key, value) => {
+    try { trustedSender(event); event.returnValue = { ok: true, value: licenseVault[operation](key, value) ?? null }; }
+    catch { event.returnValue = { ok: false }; }
+  });
+}
+ipcMain.handle('backups:read', event => { trustedSender(event); return backupStore.read(); });
+ipcMain.handle('backups:write', (event, content) => { trustedSender(event); return backupStore.write(content); });
+ipcMain.handle('backups:replace', (event, snapshot) => { trustedSender(event); return backupStore.replace(snapshot); });
+ipcMain.handle('crash:record', (event, type, details) => { trustedSender(event); recordCrash(type, details); });
 
 function localIpv4() {
   for (const addresses of Object.values(os.networkInterfaces())) {
@@ -81,7 +125,7 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: false,
       preload: path.join(__dirname, 'preload.cjs'),
-      devTools: true,
+      devTools: false,
     },
   });
 
@@ -92,65 +136,17 @@ function createWindow() {
     logDiagnostic(lvl, `[Renderer] ${message}`, { sourceId, line });
   });
 
-  // Diagnóstico del proceso renderer y pantalla de rescate en caso de error
-  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
-    logDiagnostic('ERROR', 'did-fail-load detectado en webContents:', { errorCode, errorDescription, validatedURL });
-    const recoveryHtml = `
-      <!DOCTYPE html>
-      <html lang="es">
-      <head>
-        <meta charset="utf-8">
-        <title>Diagnóstico de Carga - GEVEN</title>
-        <style>
-          body { font-family: system-ui, -apple-system, sans-serif; background: #0b1120; color: #f8fafc; padding: 40px; margin: 0; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-          .card { max-width: 620px; width: 100%; background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 32px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); }
-          h2 { color: #f43f5e; margin-top: 0; font-size: 20px; }
-          p { font-size: 14px; color: #94a3b8; line-height: 1.6; }
-          pre { background: #020617; color: #fb7185; padding: 14px; border-radius: 8px; font-size: 12px; overflow-x: auto; border: 1px solid #1e293b; word-break: break-all; }
-          .btn-group { margin-top: 24px; display: flex; gap: 12px; }
-          button { background: #3b82f6; color: white; border: none; padding: 10px 20px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
-          button:hover { background: #2563eb; }
-          .log-info { font-size: 11px; color: #64748b; margin-top: 16px; font-family: monospace; }
-        </style>
-      </head>
-      <body>
-        <div class="card">
-          <h2>Aviso de Carga en GEVEN</h2>
-          <p>No se pudo cargar el archivo principal de la interfaz (${errorCode}: ${errorDescription}).</p>
-          <pre>${validatedURL}</pre>
-          <p class="log-info">Archivo de registro: ${logFile.replace(/\\/g, '\\\\')}</p>
-          <div class="btn-group">
-            <button onclick="location.reload()">Reintentar Carga</button>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
-    mainWindow?.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(recoveryHtml)}`).catch(() => {});
+  mainWindow.webContents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+    if (isMainFrame === false || code === -3) return;
+    reportNativeCrash('Error de carga', `${code}: ${description}`);
   });
-
-  mainWindow.webContents.on('render-process-gone', (event, details) => {
-    logDiagnostic('FATAL', 'render-process-gone:', details);
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    reportNativeCrash('Crash de la interfaz', JSON.stringify(details));
   });
-
-  mainWindow.webContents.on('crashed', (event, killed) => {
-    logDiagnostic('FATAL', 'El proceso de renderizado crasheó:', { killed });
-  });
-
-  // Atajos de diagnóstico: F12 o Ctrl+Shift+I abren DevTools para depuración
   mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (
-      input.key === 'F12' ||
-      ((input.control || input.meta) && input.shift && input.key.toLowerCase() === 'i')
-    ) {
-      if (mainWindow?.webContents.isDevToolsOpened()) {
-        mainWindow?.webContents.closeDevTools();
-      } else {
-        mainWindow?.webContents.openDevTools({ mode: 'detach' });
-      }
-      event.preventDefault();
-    }
+    if (input.key === 'F12' || ((input.control || input.meta) && input.shift && ['i', 'j', 'c'].includes(input.key.toLowerCase()))) event.preventDefault();
   });
+  mainWindow.removeMenu();
 
   // Localizar index.html con comprobación de rutas alternativas
   let indexHtml = path.join(__dirname, '..', 'dist', 'index.html');
@@ -162,8 +158,9 @@ function createWindow() {
   }
   logDiagnostic('INFO', 'Cargando index.html desde:', indexHtml);
 
+  loadedIndexHtml = indexHtml;
   mainWindow.loadFile(indexHtml).catch((err) => {
-    logDiagnostic('ERROR', 'Error al ejecutar loadFile(index.html):', err?.stack || err?.message || String(err));
+    reportNativeCrash('Error al abrir GEVEN', err?.stack || err?.message || String(err));
   });
 
   mainWindow.once('ready-to-show', () => {

@@ -16,6 +16,8 @@ module.exports = async function afterPack(context) {
     await flipFuses(exePath, {
       version: FuseVersion.V1,
       [FuseV1Options.RunAsNode]: false,
+      [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+      [FuseV1Options.EnableNodeCliInspectArguments]: false,
       [FuseV1Options.EnableCookieEncryption]: true,
       [FuseV1Options.OnlyLoadAppFromAsar]: true,
       [FuseV1Options.LoadBrowserProcessSpecificV8Snapshot]: false,

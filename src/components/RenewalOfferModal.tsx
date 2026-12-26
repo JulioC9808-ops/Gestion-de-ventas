@@ -7,6 +7,7 @@ import QrDisplay from '@/components/QrDisplay';
 import { useData } from '@/contexts/DataContext';
 import { DEFAULT_BANK_PAYMENT_CONFIG, saveSubmittedPayment, verifyCryptographicLicense } from '@/lib/cryptoLicense';
 import { toast } from 'sonner';
+import { protectedStorage } from '@/lib/protectedStorage';
 
 interface RenewalOfferModalProps {
   open: boolean;
@@ -181,7 +182,7 @@ Quedo a la espera de tu confirmación y la clave de activación. ¡Muchas gracia
     if (!cleanKey) return;
 
     if (cleanKey === '08022664107') {
-      localStorage.setItem('license_state', JSON.stringify({ type: 'lifetime', method: 'LEGACY', plan: 'PERM', lastSeenAt: Date.now() }));
+      protectedStorage.setItem('license_state', JSON.stringify({ type: 'lifetime', method: 'LEGACY', plan: 'PERM', lastSeenAt: Date.now() }));
       toast.success('¡Licencia Permanente activada de por vida!');
       if (onKeyActivated) onKeyActivated();
       onClose();
@@ -191,7 +192,7 @@ Quedo a la espera de tu confirmación y la clave de activación. ¡Muchas gracia
     const res = verifyCryptographicLicense(cleanKey, terminalId);
     if (res.valid) {
       if (res.type === 'lifetime') {
-        localStorage.setItem('license_state', JSON.stringify({
+        protectedStorage.setItem('license_state', JSON.stringify({
           type: 'lifetime',
           method: 'GVLIC',
           plan: 'PERM',
@@ -201,7 +202,7 @@ Quedo a la espera de tu confirmación y la clave de activación. ¡Muchas gracia
         }));
         toast.success('¡Licencia Permanente validada y activada!');
       } else {
-        localStorage.setItem('license_state', JSON.stringify({
+        protectedStorage.setItem('license_state', JSON.stringify({
           type: 'timed',
           method: 'GVLIC',
           plan: res.plan,
